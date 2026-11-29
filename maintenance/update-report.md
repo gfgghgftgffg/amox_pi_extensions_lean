@@ -3,6 +3,11 @@
 Base: bf43927bda79ceee6aeb169e78834cb1cdcc8efc
 Release after verified merge: @gfgghgftgffg/pi-goal-x-lean@0.1.9
 Release after human merge: @gfgghgftgffg/pi-task-router-lean@0.1.0
+Release after human merge: @gfgghgftgffg/pi-task-router-lean@0.1.1
+
+<!-- amox-release-summary:@gfgghgftgffg/pi-task-router-lean@0.1.1:start -->
+- Custom tool templates now check the Pi tool registry capabilities at runtime. Newer Pi versions can use configured tool templates when the required interfaces are available.
+<!-- amox-release-summary:@gfgghgftgffg/pi-task-router-lean@0.1.1:end -->
 
 <!-- amox-release-summary:@gfgghgftgffg/pi-task-router-lean@0.1.0:start -->
 - Route Pi subagents and native workflow steps through configurable model candidates. The bundled routing file defines five roles and nine candidates.

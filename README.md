@@ -25,7 +25,7 @@ Across the four lean packages, streamlined tool declarations reduce total regist
 | [pi-web-access-lean](packages/pi-web-access-lean/README.md) | `web_access` tool | Web search, claim verification, page fetching, stored-result pagination, and local PDF extraction | Pi `>=1.1.0` |
 | [rpiv-todo-lean](packages/rpiv-todo-lean/README.md) | `todo` tool + `/todos` | Session-scoped task lists, dependencies, batch creation, and collapsible TUI progress panel | Pi `>=1.1.0` |
 | [pi-subagents-lean](packages/pi-subagents-lean/README.md) | `subagent` tool | Background and inline subagents, steering, result inspection, and scripted workflows | Pi `>=1.1.0` |
-| [pi-task-router-lean](packages/pi-task-router-lean/README.md) | `task_router` tool | Role-based model selection, configurable tool lists, and routed workflows | Pi `1.7.0` |
+| [pi-task-router-lean](packages/pi-task-router-lean/README.md) | `task_router` tool | Role-based model selection, configurable tool lists, and routed workflows | Pi `>=1.7.0` |
 | [pi-goal-x-lean](packages/pi-goal-x-lean/README.md) | `get_goal` + `goal` tools, `/goal*` | Persistent goals, milestone tracking, autonomous continuation, and completion auditing | Pi `>=1.7.0 <2.0.0` |
 | [amox-pi-sync](packages/amox-pi-sync/README.md) | `/sync-*`, `/delete-session` (no model tools) | Raw agent-data sync over private SSH Git, deletion propagation, targeted session-tree deletion, orphan pruning, backups, and diagnostics | Pi `>=1.1.0`, Git + SSH |
 | [amox-high-level](packages/amox-high-level/README.md) | `/hl*`, `+hl` (no model tools) | Display-only summary cards that stay out of future model context, with summary modes, thinking budgets, history, and Starline menu | Pi `>=1.6.0` |

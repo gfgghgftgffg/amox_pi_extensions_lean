@@ -51,11 +51,15 @@ test('configured scope ignores quoted parent markers and requires actual built-i
     bindExtensions(handler) { handler(); }
     _refreshToolRegistry() {}
   }
-  const configure = configuredToolScope(FakeSession, '1.7.0');
+  assert.equal(configuredToolScope(class { bindExtensions() {} }), undefined);
+  const configure = configuredToolScope(FakeSession);
   const parent = new FakeSession(`System instructions.\n${marker}`);
   await parent.bindExtensions(() => assert.equal(configure(), undefined));
   assert.equal(parent.agent.prepareRequest(), 'prepared');
   assert.equal(parent.extensionRunner.getAllRegisteredTools().length, 2);
+  const incompleteChild = new FakeSession(marker);
+  incompleteChild.extensionRunner = {};
+  await incompleteChild.bindExtensions(() => assert.equal(configure(), undefined));
   const child = new FakeSession(marker);
   await child.bindExtensions(() => {
     const apply = configure();

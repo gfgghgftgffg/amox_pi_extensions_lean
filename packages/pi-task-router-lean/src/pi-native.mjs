@@ -366,7 +366,7 @@ export function installRouter(pi, host) {
   const packages = ctx => packageSources(host.listPackages(ctx.cwd, host.getAgentDir(), ctx.isProjectTrusted()));
   const check = (type, ctx) => {
     if (type === CONFIGURED_TYPE && !host.configuredScope) {
-      throw new Error('Task Router configured permission templates require the Pi 1.7.0 tool scope.');
+      throw new Error('This Pi host lacks the tool registry hooks required by Task Router configured templates.');
     }
     return checkTemplate({
       agentDir: host.getAgentDir(), cwd: ctx.cwd, type, parseFrontmatter: host.parseFrontmatter,

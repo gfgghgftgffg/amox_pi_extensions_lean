@@ -4,9 +4,9 @@ Keep this file in English.
 
 ## Upstream Baseline and Packaging
 
-- **Original repository facade** — `@gfgghgftgffg/pi-goal-x-lean` depends on exact `pi-goal-x@0.35.2`; it does not copy the engine. There is no external lean-author repository for this package.
+- **Original repository facade** — `@gfgghgftgffg/pi-goal-x-lean` depends on exact `pi-goal-x@0.35.4`; it does not copy the engine. There is no external lean-author repository for this package.
 - **SHA-512 npm source verification** — Because published `pi-goal-x` releases carry no npm `gitHead` field, daily maintenance compares exact npm tarballs with SHA-512 integrity rather than inferring a Git commit or tag.
-- **Host & file contracts** — Local development verification targets Pi `1.7.0`, and supported hosts must satisfy upstream peer bounds (`>=1.7.0 <2.0.0`). Helper modules (`index.ts`, `router.ts`, `integration.ts`, `delegation.ts` — notably `router.ts`) are declared published sources and must remain synchronized across `maintenance/manifest.json` (`sourceFiles`), `package.json` (`files`), and the npm archive validator.
+- **Host & file contracts** — Local development verification targets Pi `1.7.0`, and the facade requires Pi `>=1.7.0 <2.0.0` (upstream allows `>=1.4.0 <2.0.0`). Helper modules (`index.ts`, `router.ts`, `integration.ts`, `delegation.ts` — notably `router.ts`) are declared published sources and must remain synchronized across `maintenance/manifest.json` (`sourceFiles`), `package.json` (`files`), and the npm archive validator.
 
 ## Retained Runtime and Router Contract
 
@@ -52,6 +52,13 @@ python3 scripts/measure-goal-provider.py  # requires tiktoken==0.12.0
 `tests/fixtures/provider-baseline.json` stores the pre-router lean baseline tokenized with `tiktoken==0.12.0` (`gpt-4o`) against canonicalized loopback request bodies.
 
 ## Upstream Review History
+
+### 0.35.2 → 0.35.4
+
+- Compared the exact SHA-512-verified npm tarballs recorded in `sources.json`; neither bundles a changelog. `package.json` keeps the Pi/TypeBox peer ranges, Node floor, and entrypoint. `goal.ts`, `goal-context.ts`, `goal-session-safety.ts`, and `goal-tool-names.ts` retain the install, child-filter, and tool profile contracts. No tool or argument migration: `goal-core-tools.ts` removes the legacy prompt-profile environment override, not `verbose`; `get_goal` retains separate `content[].text` and `details.goal` / `details.page` (on successful paging), independent of terminal rendering.
+- `goal-scheduler.ts` keeps the `schedule` and `claim` handoff while adding a default idle-turn breaker and the independent `pi-goal:busy` producer hold with a fallback. That hold does not replace the facade's tracked subagent guard. `goal-events.ts` excludes direct `get_goal` from the idle count and limits resume prompts to TUI. `goal-context-parts.ts` and `goal-live-retention.ts` keep historical policy/task blocks with supersession markers; `goal-live-persist.ts` restores matching history anchors from `pi-goal-live-tails` session entries. `/goal-status verbose` adds cache-usage diagnostics. `settings/resolve.ts` adds draft style and goal/audit limits without adding tool fields.
+- `goal-verify-command.ts` stores hashes of the resolved project directory and command in agent-directory `pi-goal-x-trusted-verify.json`. `goal-commands.ts` and `goal-drafting-tools.ts` add approvals on the direct-command and accepted draft/tweak paths; existing headless auto-confirmation can now create such an approval (`goal-questionnaire.ts`, opt-out `PI_GOAL_AUTO_CONFIRM=0`). `goal-completion.ts` runs a trusted command before audit and rejects completion on failure; an untrusted command is skipped with a host warning. Owner approved proceeding with unchanged headless semantics and explicit user choice for approval-file sync; no sync fork source, defaults, or baseline change.
+- No facade source changes or engine copies. Keep existing Pi 1.7 host verification for response passthrough, lifecycle, snapshot refresh, and joint subagents integration.
 
 ### 0.35.1 → 0.35.2
 

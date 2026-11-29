@@ -2,6 +2,12 @@
 
 Base: bf43927bda79ceee6aeb169e78834cb1cdcc8efc
 Release after verified merge: @gfgghgftgffg/pi-goal-x-lean@0.1.9
+Release after human merge: @gfgghgftgffg/pi-task-router-lean@0.1.0
+
+<!-- amox-release-summary:@gfgghgftgffg/pi-task-router-lean@0.1.0:start -->
+- Route Pi subagents and native workflow steps through configurable model candidates. The bundled routing file defines five roles and nine candidates.
+- Set each role’s instructions and tool allowlist in `routing.toml`. Run `/reload` to apply edits to new dispatches.
+<!-- amox-release-summary:@gfgghgftgffg/pi-task-router-lean@0.1.0:end -->
 
 <!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.9:start -->
 - Goal now pauses after repeated automatic runs without counted tool calls (four by default in ordinary mode), with optional goal runtime and audit limits available through upstream settings.

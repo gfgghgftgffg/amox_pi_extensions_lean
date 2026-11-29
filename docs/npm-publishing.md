@@ -2,7 +2,7 @@
 
 [简体中文](npm-publishing.zh-CN.md)
 
-The repository contains six independent extension packages, and the [Release workflow](../.github/workflows/release.yml) publishes the verified `.tgz` archive of each released package to public npm via GitHub OIDC Trusted Publishing. Always check the corresponding Release's npm job and public npm metadata for package availability. Any newly introduced package must complete the first-publication bootstrap below before unattended OIDC publishing can run.
+The repository contains seven independent extension packages, and the [Release workflow](../.github/workflows/release.yml) publishes the verified `.tgz` archive of each released package to public npm via GitHub OIDC Trusted Publishing. Always check the corresponding Release's npm job and public npm metadata for package availability. Any newly introduced package must complete the first-publication bootstrap below before unattended OIDC publishing can run.
 
 ## Independent Package Releases
 
@@ -20,6 +20,7 @@ Configure a separate npm Trusted Publisher connection for each of the six packag
 - `@gfgghgftgffg/pi-goal-x-lean`
 - `@gfgghgftgffg/amox-pi-sync`
 - `@gfgghgftgffg/amox-high-level`
+- `@gfgghgftgffg/pi-task-router-lean`
 
 | Setting | Required Value |
 | --- | --- |

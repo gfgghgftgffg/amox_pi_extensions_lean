@@ -52,7 +52,9 @@ try {
     const packageDir = installPackedExtension({ repoRoot, entry, prefix, outDir: join(tempRoot, "archives") });
     for (const sibling of allEntries.filter((item) => item.id !== entry.id)) {
       check(!existsSync(join(prefix, "node_modules", ...sibling.packageName.split("/"))), `${sibling.packageName} is NOT installed`);
-      check(!existsSync(join(prefix, "node_modules", ...sibling.upstreamPackage.split("/"))), `${sibling.upstreamPackage} is NOT installed`);
+      if (sibling.upstreamPackage) {
+        check(!existsSync(join(prefix, "node_modules", ...sibling.upstreamPackage.split("/"))), `${sibling.upstreamPackage} is NOT installed`);
+      }
     }
     for (const peer of ["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent", "@earendil-works/pi-tui", "typebox"]) {
       check(!existsSync(join(prefix, "node_modules", ...peer.split("/"))), `host peer ${peer} is NOT installed`);
@@ -64,7 +66,7 @@ try {
         resolveUpstreamRuntimeEntry(join(prefix, "node_modules", ...entry.upstreamPackage.split("/")), entry.upstreamEntry);
         check(true, `${entry.upstreamPackage}/${entry.upstreamEntry} exists in the fresh production install`);
       }
-    } else {
+    } else if (entry.upstreamPackage) {
       check(!existsSync(join(prefix, "node_modules", ...entry.upstreamPackage.split("/"))), `${entry.id} does not install the original suite`);
       check(existsSync(join(packageDir, "core.ts")), `${entry.id} includes its standalone core`);
     }

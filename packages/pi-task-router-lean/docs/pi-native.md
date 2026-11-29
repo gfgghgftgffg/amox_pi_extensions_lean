@@ -30,11 +30,12 @@ fi
 
 ## 修改角色和候选
 
-角色的 `template` 可选择自定义模板或内置的 `coding`、`search`、`verify`、`reasoning`、`general`。同名内置角色可以省略 `template` 和 `instructions`，使用同名模板和仓库里的职责。新增逻辑角色需要显式写这两项。`instructions` 是发给子线程的职责，可用 TOML 多行字符串。`when` 是给父 Agent 选档的原始文本。每个角色的候选共享模板和职责。
+角色的 `template` 可选择自定义模板或内置的 `coding`、`search`、`verify`、`reasoning`、`general`。同名内置角色可以省略 `template` 和 `instructions`，使用同名模板和仓库里的职责。新增逻辑角色需要显式写这两项。可选的单行 `description` 随不带 `role` 的 `choices` 返回，帮助父 Agent 选择角色。`instructions` 是发给子线程的职责，可用 TOML 多行字符串。`when` 是给父 Agent 选档的原始文本。每个角色的候选共享模板和职责。
 
 ```toml
 [roles.audit]
 template = "verify"
+description = "独立验收代码改动。"
 instructions = "独立核对验收标准与实际 diff，报告证据和未验证项。"
 model = "your-model"
 effort = "medium"

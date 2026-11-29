@@ -53,7 +53,7 @@ function whenField(value, label) {
 }
 
 function resolveRoleCandidates(value, label) {
-  fields(value, ['model', 'effort', 'provider', 'when', 'options', 'template', 'instructions'], label);
+  fields(value, ['model', 'effort', 'provider', 'when', 'options', 'template', 'instructions', 'description'], label);
   modelFields(value, label);
   whenField(value, label);
   const candidates = [{ id: 'default', model: value.model, effort: value.effort, provider: value.provider, when: value.when }];
@@ -107,6 +107,10 @@ export function loadConfig(filename) {
     const label = 'roles.' + role;
     assert(OPTION_ID.test(role), label + ': expected a lowercase role identifier starting with a letter');
     for (const candidate of resolveRoleCandidates(value, label)) candidates.push({ role, ...candidate });
+    if (value.description !== undefined) {
+      assert(typeof value.description === 'string' && value.description.trim() && !/[\r\n]/.test(value.description),
+        label + '.description: expected a non-empty single-line description');
+    }
     const builtIn = Object.hasOwn(PI_ROLE_TOOLS, role);
     const template = value.template ?? (builtIn ? role : undefined);
     assert(typeof template === 'string' && (Object.hasOwn(PI_ROLE_TOOLS, template) || Object.hasOwn(templates, template)),

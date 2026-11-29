@@ -7,6 +7,7 @@ Release after human merge: @gfgghgftgffg/pi-task-router-lean@0.1.1
 
 <!-- amox-release-summary:@gfgghgftgffg/pi-task-router-lean@0.1.1:start -->
 - Custom tool templates now check the Pi tool registry capabilities at runtime. Newer Pi versions can use configured tool templates when the required interfaces are available.
+- List optional role descriptions when discovering routes, so the parent can choose the appropriate role before comparing its model candidates.
 <!-- amox-release-summary:@gfgghgftgffg/pi-task-router-lean@0.1.1:end -->
 
 <!-- amox-release-summary:@gfgghgftgffg/pi-task-router-lean@0.1.0:start -->

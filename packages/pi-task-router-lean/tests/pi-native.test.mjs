@@ -128,6 +128,7 @@ test('reports source filename and field for malformed or invalid personal config
   const local = fixture(t);
   const cases = [
     [original + '\n[broken', /Invalid TOML document: incomplete key-value/],
+    [original + '\n' + configured.replace('[roles.audit]', '[roles.audit]\ndescription = "First\\nSecond"'), /roles\.audit\.description/],
     [original + '\n' + configured.replace('template = "verify"', 'template = "unreviewed"'), /roles\.audit\.template/],
     [original + '\n' + configured.replace('instructions = "Audit with independent evidence."\n', ''), /roles\.audit\.instructions/],
     [original + '\n' + configured.replace('effort = "low"', 'effort = "ultra"'), /roles\.audit\.effort/],
@@ -182,10 +183,18 @@ test('validates Pi-only template allowlists and resolves replacements and custom
 
 test('choices preserves candidate identities and hints and uses one snapshot until activation', async t => {
   const local = fixture(t);
-  local.writeConfig(original + '\n' + configured);
+  local.writeConfig(original + '\n' + configured.replace('[roles.audit]', '[roles.audit]\ndescription = "  Review changes independently.  "'));
   const parent = simulatedHost(local);
   parent.start();
+  const listing = await parent.execute({ op: 'choices' });
+  assert.deepEqual(listing.details.roles.find(role => role.role === 'audit'), {
+    role: 'audit', template: 'verify', description: 'Review changes independently.',
+  });
+  assert.deepEqual(listing.details.roles.find(role => role.role === 'coding'), { role: 'coding', template: 'coding' });
+  assert.doesNotMatch(listing.content[0].text, /Audit with independent evidence/);
   const { details } = await parent.execute({ op: 'choices', role: 'audit' });
+  assert.equal(Object.hasOwn(details, 'description'), false);
+  assert(details.candidates.every(candidate => !Object.hasOwn(candidate, 'description')));
   assert.deepEqual(details.candidates.map(({ id, model, thinking, provider, when }) => [id, model, thinking, provider, when]), [
     ['audit:default', 'same-model', 'low', null, 'Default hint'],
     ['audit:more', 'same-model', 'high', null, 'Same model, different thinking | exact'],

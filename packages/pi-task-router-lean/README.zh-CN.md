@@ -35,7 +35,7 @@
 
 ## 配置
 
-`[roles.<名称>]` 配置默认候选（`provider`、`model`、`effort`、`when`）、`instructions` 和 `template`，可用 `options` 添加其他档位。省略 `provider` 时继承当前父会话的 provider。
+可以在 `[roles.<名称>]` 中添加单行 `description`，帮助父 Agent 选择角色。角色表还配置默认候选（`provider`、`model`、`effort`、`when`）、`instructions` 和 `template`，可用 `options` 添加其他档位。省略 `provider` 时继承当前父会话的 provider。
 
 内置模板为 `coding`、`search`、`verify`、`reasoning` 和 `general`。可在个人 TOML 中用 `[templates.<名称>]` 定义自定义工具白名单（支持 Pi 工具名和 `ext:扩展短名/工具名`）。定义同名表会完整替换内置模板，删除同名表即可恢复默认清单。
 
@@ -45,6 +45,7 @@ tools = ["read", "grep", "edit"]
 
 [roles.docs_maintenance]
 template = "doc_editor"
+description = "维护项目文档。"
 instructions = "只编辑指定文档，核对代码和示例，报告修改。"
 model = "your-model"
 effort = "medium"

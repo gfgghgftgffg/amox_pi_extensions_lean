@@ -93,6 +93,8 @@ Unknown operations, malformed JSON, and non-object `input` payloads return struc
 
 - **External file edits** — Ordinary reads may serve a cached snapshot; run `/goal-refresh` after editing goal files outside Pi (or use `/goal-tweak` inside Pi).
 - **Provider error handling** — Non-retryable provider errors or exhausted network retries automatically pause the goal. Resolve the issue and run `/goal-resume [text]`.
+- **Verification commands** — [Upstream verification commands](https://github.com/tmonk/pi-goal-x/blob/main/docs/advanced-usage.md#verify-command) run in the project directory before auditing once trusted for that directory. Review the command before confirming a draft or tweak or using a direct goal command. On a headless host, upstream can auto-confirm drafts; set `PI_GOAL_AUTO_CONFIRM=0` to disable that. `pi-goal-x-trusted-verify.json` is stored in the Pi agent directory. The facade does not sync approvals or opt you into syncing them; keep that file out of custom sync paths unless you intend to share trust decisions.
+- **Continuation and cache diagnostics** — Upstream can pause repeated idle turns; see [execution limits](https://github.com/tmonk/pi-goal-x/blob/main/docs/advanced-usage.md#stopping-a-goal-that-has-gone-quiet). Call `get_goal` directly for inspection without counting the `goal` dispatcher as a tool call. `/goal-status verbose` shows [prompt-cache diagnostics](https://github.com/tmonk/pi-goal-x/blob/main/docs/prompt-caching.md#seeing-the-real-hit-rate) when enough usage data is available.
 - **Goal tasks vs. `todo`** — Goal tasks are persistent milestones stored in the goal record and are not synchronized with the session-local `todo` list.
 - **Subagent tracking scope** — The background waiting guard only tracks work launched while a goal is active via `subagent`, `Agent`, or `SubagentWorkflow`. Do not mix a result read and an Agent `resume` in the same tool batch. Holds apply across the parent session, carry no automatic timeout or recovery scheduler, and are not reconstructed across reloads; CLI workflows, mentions, external RPC, and work started before the goal became active are outside tracking.
 
@@ -112,3 +114,15 @@ Counts only tool declarations sent to the model. Fixed ceil(characters / 4); not
 Original facade authored in [amox-pi-extensions-lean](https://github.com/gfgghgftgffg/amox_pi_extensions_lean/blob/main/README.md) over [tmonk/pi-goal-x](https://github.com/tmonk/pi-goal-x). The upstream runtime is installed as an exact dependency without copying engine code, and both packages are MIT-licensed.
 
 See the [maintenance policy](https://github.com/gfgghgftgffg/amox_pi_extensions_lean/blob/main/docs/maintenance.md) and [MAINTENANCE.md](MAINTENANCE.md) for router design and subagent integration contracts.
+
+## Context footprint (character proxy)
+
+<!-- amox-measurement:start -->
+| Package | Registered character proxy |
+| --- | ---: |
+| @gfgghgftgffg/pi-goal-x-lean | 1380 |
+| pi-goal-x | 1691 |
+
+Fixed ceil(characters / 4), not provider billing tokens.
+<!-- amox-measurement:end -->
+

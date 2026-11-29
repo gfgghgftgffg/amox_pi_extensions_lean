@@ -93,6 +93,8 @@ node scripts/install-extension.mjs pi-goal-x-lean
 
 - **外部编辑刷新** — 常规读取可能命中缓存快照；在 Pi 外部手动修改目标文件后，请执行 `/goal-refresh` 重新扫描（日常修订建议优先使用 `/goal-tweak`）。
 - **服务异常自动暂停** — 遇到不可重试的模型服务错误或耗尽网络重试上限时，目标会自动持久暂停；排障后通过 `/goal-resume [文本]` 继续。
+- **验证命令** — [上游验证命令](https://github.com/tmonk/pi-goal-x/blob/main/docs/advanced-usage.md#verify-command) 针对当前项目目录获得信任后，会在该目录中先于独立审核执行。确认草稿或修订、使用直接创建命令前，请检查验证命令。无界面时上游可能自动确认草稿；设置 `PI_GOAL_AUTO_CONFIRM=0` 可禁用自动确认。批准记录 `pi-goal-x-trusted-verify.json` 位于 Pi agent 目录。门面不会同步批准记录，也不会替你启用同步；除非你有意共享这些信任决定，否则请勿将此文件加入自定义同步路径。
+- **续跑与缓存诊断** — 上游可在多次空闲轮次后暂停，详见[执行限制](https://github.com/tmonk/pi-goal-x/blob/main/docs/advanced-usage.md#stopping-a-goal-that-has-gone-quiet)。仅查看状态时直接调用 `get_goal`，避免将 `goal` 路由计为一次工具调用。用量数据充足时，`/goal-status verbose` 会显示[提示词缓存诊断](https://github.com/tmonk/pi-goal-x/blob/main/docs/prompt-caching.md#seeing-the-real-hit-rate)。
 - **目标里程碑与 `todo` 独立** — Goal 任务是写入目标记录的持久化里程碑，与当前会话的 `todo` 清单互不同步。
 - **Subagents 追踪范围** — 后台等待门禁仅追踪目标处于活跃状态时经由 `subagent`、`Agent` 或 `SubagentWorkflow` 发起的任务；请勿在同一批工具调用中混用结果读取与 Agent `resume`。等待门禁作用于整个父会话，不设自动超时或恢复调度，重载后不重建；CLI workflow、mention、外部 RPC 以及目标激活前已启动的任务不在追踪范围内。
 
@@ -112,3 +114,15 @@ node scripts/install-extension.mjs pi-goal-x-lean
 本包是 [amox-pi-extensions-lean](https://github.com/gfgghgftgffg/amox_pi_extensions_lean/blob/main/README.zh-CN.md) 面向 [tmonk/pi-goal-x](https://github.com/tmonk/pi-goal-x) 编写的原创精简门面，以精确依赖复用上游运行时，不复制引擎代码；两者均采用 MIT 许可证。
 
 按需路由设计与协同契约详见[开发检查与维护策略](https://github.com/gfgghgftgffg/amox_pi_extensions_lean/blob/main/docs/maintenance.md)及包内 [MAINTENANCE.md](MAINTENANCE.md)。
+
+## 上下文占用（字符代理）
+
+<!-- amox-measurement:start -->
+| Package | Registered character proxy |
+| --- | ---: |
+| @gfgghgftgffg/pi-goal-x-lean | 1380 |
+| pi-goal-x | 1691 |
+
+Fixed ceil(characters / 4), not provider billing tokens.
+<!-- amox-measurement:end -->
+

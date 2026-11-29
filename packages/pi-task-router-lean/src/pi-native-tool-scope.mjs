@@ -10,9 +10,9 @@ const BRIDGE = Symbol.for('task-router.native.pi-1.7-tool-scope.v1');
 // it after a routed child claims its brief. Capture the session at binding, then
 // let the authenticated lean child handler narrow its registry before its first turn.
 // Keep filtering on every refresh, including late registrations.
-export function configuredToolScope(AgentSession, version) {
-  const prototype = AgentSession.prototype;
-  if (version !== '1.7.0' || typeof prototype.bindExtensions !== 'function'
+export function configuredToolScope(AgentSession) {
+  const prototype = AgentSession?.prototype;
+  if (typeof prototype?.bindExtensions !== 'function'
       || typeof prototype._refreshToolRegistry !== 'function') return;
   if (Object.hasOwn(prototype, BRIDGE)) return prototype[BRIDGE];
   const bound = new AsyncLocalStorage();
@@ -22,8 +22,10 @@ export function configuredToolScope(AgentSession, version) {
   };
   const current = () => {
     const session = bound.getStore();
-    if (!session?.systemPrompt.startsWith(`<active_agent name="${CONFIGURED_TYPE}"/>\n\n`)) return;
+    if (typeof session?.systemPrompt !== 'string' || !session.systemPrompt.startsWith(`<active_agent name="${CONFIGURED_TYPE}"/>\n\n`)) return;
     const runner = session.extensionRunner;
+    if (typeof runner?.getAllRegisteredTools !== 'function'
+        || typeof session.agent?.prepareRequest !== 'function') return;
     const registered = runner.getAllRegisteredTools.bind(runner);
     const prepare = session.agent.prepareRequest;
     let selectors = new Map();

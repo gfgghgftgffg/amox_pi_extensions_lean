@@ -1,6 +1,6 @@
 {
   "name": "@gfgghgftgffg/pi-task-router-lean",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "publishConfig": { "access": "public" },
   "repository": {
@@ -25,7 +25,7 @@
   "dependencies": { "smol-toml": "1.9.0" },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",
-    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@earendil-works/pi-coding-agent": ">=1.7.0",
     "@earendil-works/pi-tui": "*",
     "typebox": "*"
   },

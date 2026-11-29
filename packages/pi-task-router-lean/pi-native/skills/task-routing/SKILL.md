@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Handle simple questions directly in the parent. Use `task_router` to launch configured candidates.
 
-Call `task_router({ op: "choices", role })` when you know the role. Omit `role` to discover roles. Each role lists full candidate IDs and `when` hints. `choices` accepts `role` only. `provider: null` inherits the active parent provider at launch.
+Call `task_router({ op: "choices", role })` when you know the role. Omit `role` to discover roles and read their descriptions when available. Each role lists full candidate IDs and `when` hints. `choices` accepts `role` only. `provider: null` inherits the active parent provider at launch.
 
 Choose candidates by task complexity, risk, and reasoning budget:
 

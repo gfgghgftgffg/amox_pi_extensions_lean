@@ -6,7 +6,7 @@ Route Pi subagents by role, model, thinking level (`effort`), and tool allowlist
 
 ## Prerequisites
 
-- Pi `1.7.0`
+- Pi `>=1.7.0`. Custom tool templates require compatible tool registry hooks.
 - Node.js `22.19+`
 - `pi-subagents-lean` (engine `0.26.3`)
 - Optional: `pi-web-access-lean` (for web search)
@@ -35,7 +35,7 @@ Route Pi subagents by role, model, thinking level (`effort`), and tool allowlist
 
 ## Configuration
 
-Each `[roles.<name>]` table sets the default candidate (`provider`, `model`, `effort`, `when`), `instructions`, and `template`, with optional `options` for extra tiers. Omitting `provider` inherits the parent session's current provider.
+Set an optional one-line `description` in `[roles.<name>]` to help the parent select a role. The role table also sets the default candidate (`provider`, `model`, `effort`, `when`), `instructions`, and `template`, with optional `options` for extra tiers. Omitting `provider` inherits the parent session's current provider.
 
 Built-in templates are `coding`, `search`, `verify`, `reasoning`, and `general`. Define custom tool allowlists under `[templates.<name>]` using Pi tool names or `ext:<extension-short-name>/<tool-name>`. Defining a template with a built-in name replaces its tool list; removing that table restores the default.
 
@@ -45,6 +45,7 @@ tools = ["read", "grep", "edit"]
 
 [roles.docs_maintenance]
 template = "doc_editor"
+description = "Maintain project documentation."
 instructions = "Only edit the assigned docs, verify against code and examples, and report changes."
 model = "your-model"
 effort = "medium"

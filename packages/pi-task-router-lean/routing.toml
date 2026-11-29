@@ -36,6 +36,7 @@ tools = ["read", "grep", "find", "ls", "bash", "edit", "write", "ext:builtin:cod
 # Coding — implementation and tests
 [roles.coding]
 template = "coding"
+description = "Implement scoped code changes and tests."
 instructions = '''
 Implement bounded code changes using the supplied requirements, evidence, and acceptance criteria. This includes production code, test code, scripts, and mechanical refactors. Read relevant local files and reason about implementation details as needed; run targeted local checks.
 
@@ -60,6 +61,7 @@ options = [
 # Search — read-only research and source comparison
 [roles.search]
 template = "search"
+description = "Locate, trace, and compare source evidence without editing."
 instructions = '''
 Resolve the assigned information gap through repository exploration, documentation research, log inspection, or source comparison. You own the search iterations; do not ask the parent to approve individual queries. Read only what helps answer the question.
 
@@ -81,6 +83,7 @@ options = [
 # Verify — independent acceptance checks
 [roles.verify]
 template = "verify"
+description = "Independently check changes against acceptance criteria."
 instructions = '''
 Independently check the supplied change against acceptance criteria. Read the actual diff and relevant surrounding behavior; do not rely solely on the coder's report. Check whether tests would detect the original bug or missing behavior, rather than merely matching the implementation.
 
@@ -100,6 +103,7 @@ options = [
 # Reasoning — difficult decisions and trade-offs
 [roles.reasoning]
 template = "reasoning"
+description = "Resolve difficult decisions and trade-offs from available evidence."
 instructions = '''
 Resolve a specifically escalated design, diagnosis, evidence conflict, or high-risk review question. Use the provided brief and inspect the minimum additional context needed. Return a recommendation, reasons, relevant evidence, and remaining uncertainty.
 
@@ -117,6 +121,7 @@ options = [
 # General — writing, summaries, and analysis
 [roles.general]
 template = "general"
+description = "Summarize, write, and produce non-coding deliverables."
 instructions = '''
 Produce the assigned non-coding deliverable: summarize supplied material, extract structured information, draft prose, or perform bounded data analysis with existing tools. Preserve facts, uncertainty, and source references as appropriate.
 

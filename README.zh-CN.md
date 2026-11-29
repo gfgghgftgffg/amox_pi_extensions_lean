@@ -25,7 +25,7 @@
 | [pi-web-access-lean](packages/pi-web-access-lean/README.zh-CN.md) | `web_access` 工具 | 联网搜索、事实核验、网页抓取、结果续取与本地 PDF 提取 | Pi `>=1.1.0` |
 | [rpiv-todo-lean](packages/rpiv-todo-lean/README.zh-CN.md) | `todo` 工具 + `/todos` | 会话级任务列表、依赖关系、批量创建与可折叠终端进度面板 | Pi `>=1.1.0` |
 | [pi-subagents-lean](packages/pi-subagents-lean/README.zh-CN.md) | `subagent` 工具 | 前后台子 Agent 派发、中途引导、结果查询与脚本化工作流 | Pi `>=1.1.0` |
-| [pi-task-router-lean](packages/pi-task-router-lean/README.zh-CN.md) | `task_router` 工具 | 按角色选择模型、配置工具白名单并派发原生 workflow | Pi `1.7.0` |
+| [pi-task-router-lean](packages/pi-task-router-lean/README.zh-CN.md) | `task_router` 工具 | 按角色选择模型、配置工具白名单并派发原生 workflow | Pi `>=1.7.0` |
 | [pi-goal-x-lean](packages/pi-goal-x-lean/README.zh-CN.md) | `get_goal` + `goal` 工具、`/goal*` | 持久目标规划、里程碑追踪、自动续跑与完成审计 | Pi `>=1.7.0 <2.0.0` |
 | [amox-pi-sync](packages/amox-pi-sync/README.zh-CN.md) | `/sync-*`、`/delete-session`（无模型工具） | 私有 SSH Git 原始数据同步、删除传播、会话树定向删除、孤儿清理、备份与诊断 | Pi `>=1.1.0`、Git + SSH |
 | [amox-high-level](packages/amox-high-level/README.zh-CN.md) | `/hl*`、`+hl`（无模型工具） | 不污染后续上下文的只读高层总结卡片，支持多触发模式、独立思考预算、历史回看与 Starline 菜单 | Pi `>=1.6.0` |

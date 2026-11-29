@@ -128,7 +128,7 @@ json('models.json', { providers: { 'test-a': provider('a'), 'test-b': provider('
 let proc;
 const events = [];
 try {
-  assert.match(cli('--version'), /\b1\.7\.0\b/);
+  const piVersion = cli('--version').trim();
   cli('install', root);
   cli('install', path.resolve(lean));
   proc = spawn(pi, ['--mode', 'rpc', '--offline', '--no-mcp', '--no-session', '--model', 'test-a/parent'], { cwd, env });
@@ -639,7 +639,7 @@ return routeAgent('${customCandidate}', 'CUSTOM TEMPLATE REMOVED NESTED');`;
   assert.equal(saved.isError, false);
   assert.match(JSON.stringify(saved.result.content), new RegExp(agentId));
 
-  console.log(`Pi 1.7.0 package discovery, nested lean calls, native workflows, child scope, exact routes, reload, and automatic notifications passed. Mock provider requests and host logs: ${tmp}`);
+  console.log(`Pi ${piVersion} package discovery, nested lean calls, native workflows, child scope, exact routes, reload, and automatic notifications passed. Mock provider requests and host logs: ${tmp}`);
 } catch (error) {
   console.error(`Pi fixture logs: ${tmp}`);
   throw error;

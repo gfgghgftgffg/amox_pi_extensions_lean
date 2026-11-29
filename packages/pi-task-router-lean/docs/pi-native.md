@@ -1,6 +1,6 @@
 # Pi 原生 Task Router
 
-适用于 Pi 1.7.0、`@gfgghgftgffg/pi-subagents-lean`（引擎 `@tintinweb/pi-subagents@0.26.3`）和 Node.js 22.19+。联网检索使用独立的 `pi-web-access-lean`，仅检索模板需要它。
+要求 Pi 1.7.0 或更高版本、`@gfgghgftgffg/pi-subagents-lean`（引擎 `@tintinweb/pi-subagents@0.26.3`）和 Node.js 22.19+。联网检索使用独立的 `pi-web-access-lean`，仅检索模板需要它。
 
 ## 安装并初始化
 
@@ -30,11 +30,12 @@ fi
 
 ## 修改角色和候选
 
-角色的 `template` 可选择自定义模板或内置的 `coding`、`search`、`verify`、`reasoning`、`general`。同名内置角色可以省略 `template` 和 `instructions`，使用同名模板和仓库里的职责。新增逻辑角色需要显式写这两项。`instructions` 是发给子线程的职责，可用 TOML 多行字符串。`when` 是给父 Agent 选档的原始文本。每个角色的候选共享模板和职责。
+角色的 `template` 可选择自定义模板或内置的 `coding`、`search`、`verify`、`reasoning`、`general`。同名内置角色可以省略 `template` 和 `instructions`，使用同名模板和仓库里的职责。新增逻辑角色需要显式写这两项。可选的单行 `description` 随不带 `role` 的 `choices` 返回，帮助父 Agent 选择角色。`instructions` 是发给子线程的职责，可用 TOML 多行字符串。`when` 是给父 Agent 选档的原始文本。每个角色的候选共享模板和职责。
 
 ```toml
 [roles.audit]
 template = "verify"
+description = "独立验收代码改动。"
 instructions = "独立核对验收标准与实际 diff，报告证据和未验证项。"
 model = "your-model"
 effort = "medium"
@@ -68,7 +69,7 @@ effort = "medium"
 - Pi 工具使用 `read`、`grep`、`find`、`ls`、`bash`、`edit`、`write`。扩展工具使用 `ext:扩展短名/工具名`，例如 `ext:builtin:codemode/codemode` 或 `ext:pi-web-access-lean/web_access`。扩展短名用小写，可用 Pi 扩展的文件或目录名，或已声明入口的包短名。工具名区分大小写。只有来源和工具名都匹配的已注册工具可用。
 - 通配符、整包选择器、重复工具名和委派或工具发现等控制工具会报错。结构化 workflow 可通过 `schema` 使用 lean 专用的 `StructuredOutput`。需要 codemode 时明确列出它。其可见且可调用的目录也遵守白名单。
 
-自定义模板使用 Pi 1.7.0 的子会话工具注册表。扩展生命周期钩子仍会执行，工具名单在子会话认领路由后生效。工具权限不限制用户已信任的扩展代码，也不提供文件系统沙箱。
+自定义模板使用 Pi 的子会话工具注册表。宿主缺少所需接口时，扩展会在模型请求发出前终止该次运行。扩展生命周期钩子仍会执行，工具名单在子会话认领路由后生效。工具权限不限制用户已信任的扩展代码，也不提供文件系统沙箱。
 
 ## 使用与权限
 
@@ -129,7 +130,7 @@ Workflow 始终后台运行。根据 `details.taskId` 等待 lean 完成通知�
 
 保持总并发协调上限，计入与直接子任务重叠的 workflow 阶段。`pipeline` 可重叠处理多个输入，应分批给定输入量。共享目录始终只有一个 writer。使用原生 `isolation: "worktree"` 前核对 lean 的有效设置与提交基线。`gate` 由 lean 在宿主执行，权限与子 Agent 工具白名单分开，仍需独立验收。
 
-此路由接入针对 Pi 1.7.0 和 lean 引擎 0.26.3。`workflowsEnabled: false` 时仍可用直接派发，需按有效 lean 设置判断 workflow 能否启动。`subagent` 的 `op: "help", input: "workflow"` 可查询这套原生 API。
+此路由接入使用 lean 引擎 0.26.3。`workflowsEnabled: false` 时仍可用直接派发，需按有效 lean 设置判断 workflow 能否启动。`subagent` 的 `op: "help", input: "workflow"` 可查询这套原生 API。
 
 ## 开发与验证
 
@@ -138,6 +139,6 @@ npm test
 npm run test:pi-native -- /path/to/installed/pi-subagents-lean
 ```
 
-`npm test` 使用本地夹具验证配置、执行边界和既有宿主回归。真实入口验证脚本在临时 home 和 agent 目录注册本包及指定的 lean，通过 Pi 1.7.0 的 RPC、JSON 模式和回环 mock provider 执行。第二个可选参数为 Pi 可执行文件。它检查首轮声明、reload、模板冲突、真实子会话的工具和档位、直接续聊与失败通知，以及原生流水线中的候选、并行子任务、普通 lean workflow 和路由失败对依赖阶段的影响。请求、workflow RPC 状态和通知保留在探针输出的临时目录中。
+`npm test` 使用本地夹具验证配置、执行边界和既有宿主回归。真实入口验证脚本在临时 home 和 agent 目录注册本包及指定的 lean，通过 Pi 的 RPC、JSON 模式和回环 mock provider 执行。第二个可选参数为 Pi 可执行文件。它检查首轮声明、reload、模板冲突、真实子会话的工具和档位、直接续聊与失败通知，以及原生流水线中的候选、并行子任务、普通 lean workflow 和路由失败对依赖阶段的影响。请求、workflow RPC 状态和通知保留在探针输出的临时目录中。
 
 探针检查候选和模板 reload 后首轮工具声明仍相同。它实派新增模板，验证删去的工具无法直接或经 codemode 调用，再删除模板并检查旧候选已失效。首轮只包含高频字段和简短路由指引。候选详单、操作帮助和完整协作规则都按需加载。回环验证覆盖实际发出的模型 ID 和 reasoning effort。模型选档行为、费用和账号服务可达性需用实际账户单独验证。

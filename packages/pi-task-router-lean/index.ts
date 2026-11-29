@@ -1,4 +1,4 @@
-import { AgentSession, DefaultPackageManager, getAgentDir, parseFrontmatter, SettingsManager, VERSION } from '@earendil-works/pi-coding-agent';
+import { AgentSession, DefaultPackageManager, getAgentDir, parseFrontmatter, SettingsManager } from '@earendil-works/pi-coding-agent';
 import { getSupportedThinkingLevels } from '@earendil-works/pi-ai';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { installRouter } from './src/pi-native.mjs';
@@ -10,5 +10,5 @@ export default function (pi: ExtensionAPI) {
     return new DefaultPackageManager({ cwd, agentDir, settingsManager }).listConfiguredPackages();
   }
   installRouter(pi, { getAgentDir, parseFrontmatter, getSupportedThinkingLevels, listPackages,
-    configuredScope: configuredToolScope(AgentSession, VERSION) });
+    configuredScope: configuredToolScope(AgentSession) });
 }

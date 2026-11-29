@@ -1,0 +1,289 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { CONTEXT, installRouter, loadSnapshot } from '../src/pi-native.mjs';
+import { configuredToolScope } from '../src/pi-native-tool-scope.mjs';
+import { ROOT } from '../src/config.mjs';
+
+const original = readFileSync(path.join(ROOT, 'tests', 'fixtures', 'routing.toml'), 'utf8');
+const configured = `[roles.audit]
+template = "verify"
+instructions = "Audit with independent evidence."
+model = "same-model"
+effort = "low"
+when = "Default hint"
+options = [
+  { id = "more", model = "same-model", effort = "high", when = "Same model, different thinking | exact" },
+  { id = "other-provider", model = "same-model", effort = "low", provider = "other", when = "Another subscription" }
+]
+`;
+const run = { op: 'run', candidate: 'audit:default', task: 'Original bounded brief.\n  Indent and punctuation stay intact.\n' };
+
+function fixture(t) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'router-native-unit-'));
+  const filename = path.join(dir, 'routing.toml');
+  const writeConfig = text => writeFileSync(filename, text);
+  const toolDir = path.join(dir, 'lean');
+  mkdirSync(toolDir);
+  const toolPath = path.join(toolDir, 'index.ts');
+  writeFileSync(toolPath, '');
+  writeFileSync(path.join(toolDir, 'package.json'), JSON.stringify({ name: '@gfgghgftgffg/pi-subagents-lean', version: '0.1.26', dependencies: { '@tintinweb/pi-subagents': '0.26.3' } }));
+  writeFileSync(path.join(dir, 'subagents.json'), '{"fallbackSubagent":"none"}');
+  t.after(() => { delete globalThis[CONTEXT]; rmSync(dir, { recursive: true, force: true }); });
+  return { dir, filename, writeConfig, toolPath };
+}
+
+test('configured scope ignores quoted parent markers and requires actual built-in tool provenance', async () => {
+  const marker = '<active_agent name="task-router-native-configured"/>\n\n';
+  const tool = (path, source) => ({ definition: { name: 'codemode' }, sourceInfo: { path, source } });
+  class FakeSession {
+    constructor(systemPrompt) {
+      this.systemPrompt = systemPrompt;
+      this.extensionRunner = { getAllRegisteredTools: () => [
+        tool('/home/test/extensions/builtin:codemode.js', 'local'),
+        tool('builtin:codemode', 'builtin'),
+      ] };
+      this.agent = { prepareRequest: () => 'prepared' };
+    }
+    bindExtensions(handler) { handler(); }
+    _refreshToolRegistry() {}
+  }
+  const configure = configuredToolScope(FakeSession, '1.7.0');
+  const parent = new FakeSession(`System instructions.\n${marker}`);
+  await parent.bindExtensions(() => assert.equal(configure(), undefined));
+  assert.equal(parent.agent.prepareRequest(), 'prepared');
+  assert.equal(parent.extensionRunner.getAllRegisteredTools().length, 2);
+  const child = new FakeSession(marker);
+  await child.bindExtensions(() => {
+    const apply = configure();
+    assert.throws(() => child.agent.prepareRequest(), /require a live configured template route/);
+    apply({ tools: new Map([['codemode', 'builtin:codemode']]) });
+  });
+  assert.deepEqual(child.extensionRunner.getAllRegisteredTools(), [tool('builtin:codemode', 'builtin')]);
+  assert.equal(child.agent.prepareRequest(), 'prepared');
+});
+
+function simulatedHost({ dir, toolPath }) {
+  const handlers = new Map();
+  const fakeModel = { provider: 'parent', id: 'same-model', api: 'openai-completions' };
+  let tool;
+  const registerTool = value => { tool = value; };
+  const pi = {
+    registerTool,
+    on: (name, handler) => handlers.set(name, handler),
+    events: { on() {} },
+    getAllTools: () => [{ name: 'subagent', sourceInfo: { path: toolPath } }],
+  };
+  const parseFrontmatter = text => ({ frontmatter: Object.fromEntries(text.split('---')[1].trim().split('\n').map(line => {
+    const colon = line.indexOf(':');
+    const value = line.slice(colon + 1).trim();
+    return [line.slice(0, colon), value === 'true' ? true : value === 'false' ? false : value];
+  })) });
+  installRouter(pi, { getAgentDir: () => dir, getSupportedThinkingLevels: () => ['off', 'low'], parseFrontmatter, listPackages: () => [] });
+  const ctx = {
+    cwd: dir,
+    ui: { notify() {} },
+    isProjectTrusted: () => false,
+    model: fakeModel,
+    modelRegistry: {
+      find: (provider, id) => provider === fakeModel.provider && id === fakeModel.id ? fakeModel : undefined,
+      getAvailable: () => [fakeModel],
+    },
+    tools: [{ name: 'subagent' }],
+    executeTool() { assert.fail('Unexpected delegated call'); },
+  };
+  const start = () => handlers.get('session_start')?.({}, ctx);
+  const execute = (params, signal, onUpdate) => tool.execute('test-call', params, signal, onUpdate, ctx);
+  return { ctx, start, execute };
+}
+
+test('loads bundled defaults and accepts custom roles in the personal file', t => {
+  const local = fixture(t);
+  const bundled = loadSnapshot(local.dir);
+  assert.equal(bundled.filename, path.join(ROOT, 'routing.toml'));
+  assert.equal(bundled.roles.size, 5);
+  assert.equal(bundled.candidates.size, 9);
+  assert.equal(bundled.candidates.get('coding:default').provider, 'sub2api-mixed');
+  for (const [name, role] of bundled.roles) {
+    assert.equal(role.template, name);
+    assert(bundled.templates.get(name).selectors.has('read'));
+    assert(role.instructions.length > 0);
+  }
+  local.writeConfig(original + '\n' + configured);
+  const custom = loadSnapshot(local.dir);
+  assert.equal(custom.filename, local.filename);
+  assert.equal(custom.roles.get('audit').template, 'verify');
+  assert.match(custom.roles.get('audit').instructions, /Audit with independent evidence\./);
+  assert.equal(custom.candidates.get('audit:more').when, 'Same model, different thinking | exact');
+});
+
+test('reports source filename and field for malformed or invalid personal config without falling back', t => {
+  const local = fixture(t);
+  const cases = [
+    [original + '\n[broken', /Invalid TOML document: incomplete key-value/],
+    [original + '\n' + configured.replace('template = "verify"', 'template = "unreviewed"'), /roles\.audit\.template/],
+    [original + '\n' + configured.replace('instructions = "Audit with independent evidence."\n', ''), /roles\.audit\.instructions/],
+    [original + '\n' + configured.replace('effort = "low"', 'effort = "ultra"'), /roles\.audit\.effort/],
+    [original + '\n' + configured.replace('model = "same-model"\neffort', 'effort'), /roles\.audit\.model/],
+  ];
+  for (const [text, format] of cases) {
+    local.writeConfig(text);
+    const snapshot = loadSnapshot(local.dir);
+    assert(snapshot.error?.startsWith(local.filename));
+    assert.match(snapshot.error, format);
+    assert.equal(snapshot.candidates, undefined);
+  }
+});
+
+test('validates Pi-only template allowlists and resolves replacements and custom roles', t => {
+  const local = fixture(t);
+  const customRole = configured.replace('template = "verify"', 'template = "doc_editor"');
+  const templates = '\n[templates.doc_editor]\ntools = ["read", "grep", "edit", "ext:builtin:codemode/codemode", "ext:local-helper/lookup"]\n'
+    + '\n[templates.verify]\ntools = ["read"]\n';
+  local.writeConfig(original + customRole + templates);
+  const snapshot = loadSnapshot(local.dir);
+  assert.equal(snapshot.error, undefined);
+  assert.equal(snapshot.roles.get('audit').template, 'doc_editor');
+  assert.equal(snapshot.templates.size, 6);
+  assert.deepEqual([...snapshot.templates.get('doc_editor').selectors], [
+    ['read', null], ['grep', null], ['edit', null], ['codemode', 'builtin:codemode'], ['lookup', 'local-helper'],
+  ]);
+  assert.deepEqual([...snapshot.templates.get('verify').selectors], [['read', null]]);
+  local.writeConfig(original + templates);
+
+  const cases = [
+    ['[templates.Doc_editor]\ntools = ["read"]', /lowercase template identifier/],
+    ['[templates.doc_editor]\ntools = "read"', /tools: expected an array/],
+    ['[templates.doc_editor]\ntools = ["read"]\nextensions = false', /unknown setting 'extensions'/],
+    ['[templates.doc_editor]\ntools = ["read", "read"]', /duplicate or ambiguous tool 'read'/],
+    ['[templates.doc_editor]\ntools = ["ext:one/tool", "ext:two/tool"]', /duplicate or ambiguous tool 'tool'/],
+    ['[templates.doc_editor]\ntools = ["ext:one/read"]', /reserved for a Pi built-in/],
+    ...['*', 'none', 'Read', 'ext:one', 'ext:one/*', 'ext:@scope/one/tool'].map(tool => [
+      `[templates.doc_editor]\ntools = [${JSON.stringify(tool)}]`, /expected a Pi tool name or exact ext:extension\/tool/,
+    ]),
+    ...['ext:one/Agent', 'ext:one/task_router', 'ext:one/tool_search', 'ext:one/StructuredOutput', 'subagent'].map(tool => [
+      `[templates.doc_editor]\ntools = [${JSON.stringify(tool)}]`, /control tool .* is blocked/,
+    ]),
+  ];
+  for (const [source, error] of cases) {
+    local.writeConfig(original + '\n' + source);
+    assert.match(loadSnapshot(local.dir).error, error);
+  }
+  local.writeConfig(original + customRole);
+  assert.match(loadSnapshot(local.dir).error, /roles\.audit\.template: unknown or missing permission template 'doc_editor'/);
+});
+
+test('choices preserves candidate identities and hints and uses one snapshot until activation', async t => {
+  const local = fixture(t);
+  local.writeConfig(original + '\n' + configured);
+  const parent = simulatedHost(local);
+  parent.start();
+  const { details } = await parent.execute({ op: 'choices', role: 'audit' });
+  assert.deepEqual(details.candidates.map(({ id, model, thinking, provider, when }) => [id, model, thinking, provider, when]), [
+    ['audit:default', 'same-model', 'low', null, 'Default hint'],
+    ['audit:more', 'same-model', 'high', null, 'Same model, different thinking | exact'],
+    ['audit:other-provider', 'same-model', 'low', 'other', 'Another subscription'],
+  ]);
+  local.writeConfig('malformed = [');
+  assert.deepEqual((await parent.execute({ op: 'choices', role: 'audit' })).details, details);
+  parent.start();
+  for (const params of [{ op: 'choices' }, run]) {
+    const failed = await parent.execute(params);
+    assert.equal(failed.isError, true);
+    assert(failed.content[0].text.startsWith(local.filename));
+  }
+});
+
+test('preflight rejects unknown candidates, missing executors, unavailable exact models and unsupported thinking', async t => {
+  const local = fixture(t);
+  local.writeConfig(original + '\n' + configured);
+  globalThis[CONTEXT] = { version: 1, isChildSession: () => false };
+  const { ctx, execute, start } = simulatedHost(local);
+  start();
+  ctx.tools = [];
+  assert.match((await execute({ ...run, candidate: 'audit:bogus' })).content[0].text, /Unknown candidate/);
+  assert.match((await execute(run)).content[0].text, /requires the active pi-subagents-lean/);
+  ctx.tools = [{ name: 'subagent' }];
+  await assert.rejects(execute({ ...run, candidate: 'audit:other-provider' }), /exact model other\/same-model is not available/);
+  await assert.rejects(execute({ ...run, candidate: 'audit:more' }), /does not support thinking 'high'/);
+  ctx.modelRegistry.find = (provider, id) => ({ provider, id, api: 'pi-virtual' });
+  await assert.rejects(execute(run), /is a virtual model/);
+});
+
+test('workflow preflight rejects invalid candidates and requires a native launch receipt', async t => {
+  const local = fixture(t);
+  local.writeConfig(original + '\n' + configured.replace('effort = "low"\nwhen', 'effort = "off"\nwhen'));
+  globalThis[CONTEXT] = { version: 1, isChildSession: () => false };
+  const { ctx, execute, start } = simulatedHost(local);
+  start();
+  const script = `export const meta = { name: 'test', description: 'Use a chosen route' };
+return routeAgent('audit:undeclared', 'Inspect the diff');`;
+  const workflow = (candidates, extra = {}) => execute({
+    op: 'workflow', input: JSON.stringify({ script, candidates, ...extra }),
+  });
+  await assert.rejects(workflow(['audit:bogus']), /Unknown candidate/);
+  await assert.rejects(workflow(['audit:default']), /workflow effort does not support 'off'/);
+  await assert.rejects(workflow(['audit:other-provider']), /exact model other\/same-model is not available/);
+  await assert.rejects(workflow(['audit:more', 'audit:more']), /distinct full candidate IDs/);
+  await assert.rejects(workflow(['audit:more'], { resumeFromRunId: 'wf_previous' }), /No routed workflow 'wf_previous' in this session/);
+
+  local.writeConfig(original + '\n' + configured);
+  start();
+  ctx.executeTool = async (_name, params) => {
+    const { script } = JSON.parse(params.input);
+    assert.throws(() => runInNewContext(`(function () { ${script.replace('export const meta', 'const meta')} })()`, { agent: () => assert.fail('Unexpected child') }),
+      /Undeclared Task Router candidate: audit:undeclared/);
+    return { isError: false, result: { content: [{ type: 'text', text: 'Unavailable' }], details: {} } };
+  };
+  const notLaunched = await workflow(['audit:default']);
+  assert.equal(notLaunched.isError, true);
+  assert.equal(notLaunched.content[0].text, 'Unavailable');
+});
+
+test('passes exactly one nested run, preserving failures, cancellation and updates', async t => {
+  const local = fixture(t);
+  local.writeConfig(original + '\n' + configured);
+  globalThis[CONTEXT] = { version: 1, isChildSession: () => false };
+  const { ctx, execute, start } = simulatedHost(local);
+  start();
+  const controller = new AbortController();
+  const update = { content: [{ type: 'text', text: 'pending' }], details: {} };
+  const fakeError = { content: [{ type: 'text', text: 'executor denied' }], details: { reason: 'blocked' }, terminate: true, usage: { totalTokens: 8 } };
+  const updates = [];
+  let count = 0;
+  ctx.executeTool = async (name, args, { signal, onUpdate }) => {
+    count++;
+    assert.equal(name, 'subagent');
+    assert.equal(args.subagent_type, 'task-router-native-verify');
+    assert.equal(args.run_in_background, true);
+    assert.deepEqual(JSON.parse(args.input), {
+      model: 'parent/same-model', thinking: 'low', inherit_context: false, isolation: 'worktree', name: 'unit-audit', max_turns: 3,
+    });
+    assert.match(args.prompt, /Audit with independent evidence\./);
+    assert(args.prompt.endsWith(run.task));
+    onUpdate(update);
+    controller.abort();
+    assert.equal(signal.aborted, true);
+    return { isError: true, result: fakeError };
+  };
+  for (const [input, error] of [
+    ['{', /JSON object/], ['null', /JSON object/], ['{"model":"different"}', /does not accept "model"/],
+    ['{"background":0}', /background must be a boolean/], ['{"isolation":"anything"}', /isolation must be off or worktree/],
+    ['{"name":"bad handle"}', /name must contain only/], ['{"max_turns":0}', /max_turns must be a positive integer/],
+  ]) {
+    await assert.rejects(execute({ ...run, input }), error);
+  }
+  const input = JSON.stringify({ isolation: 'worktree', name: 'unit-audit', max_turns: 3 });
+  const failed = await execute({ ...run, input }, controller.signal, value => updates.push(value));
+  assert.equal(count, 1);
+  assert.deepEqual(updates, [update]);
+  assert.equal(failed.isError, true);
+  assert.equal(failed.terminate, true);
+  assert.equal(failed.details.reason, 'blocked');
+  assert.equal(failed.details.route.actual, null);
+  assert.deepEqual(failed.content[0], fakeError.content[0]);
+  assert.equal(failed.usage, undefined);
+});

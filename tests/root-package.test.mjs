@@ -54,7 +54,7 @@ test("no lifecycle hooks anywhere in the workspace tree", () => {
 test("workspace package metadata matches maintenance/manifest.json", () => {
   assert.equal(manifest.schemaVersion, 1);
   assert.doesNotThrow(() => workspaceVersions(repoRoot));
-  assert.equal(workspacePackages.length, 6);
+  assert.equal(workspacePackages.length, 7);
   for (const { entry, dir, pkg } of workspacePackages) {
     assert.equal(entry.id, entry.path.split("/").pop());
     assert.equal(pkg.name, entry.packageName);
@@ -63,7 +63,13 @@ test("workspace package metadata matches maintenance/manifest.json", () => {
     assert.equal(pkg.license, "MIT");
     assert.equal(pkg.repository.directory, entry.path);
     assert.match(pkg.repository.url, /gfgghgftgffg\/amox_pi_extensions_lean\.git/);
-    if (["manual-fork", "selective-fork"].includes(entry.maintenanceMode)) {
+    if (entry.id === "pi-task-router-lean") {
+      assert.equal(entry.maintenanceMode, "manual-fork");
+      assert.equal(entry.releaseVersioning, "independent");
+      assert.equal(entry.toolContract, false);
+      assert.deepEqual(entry.registeredTools, ["task_router"]);
+      assert.deepEqual(pkg.dependencies, { "smol-toml": "1.9.0" });
+    } else if (["manual-fork", "selective-fork"].includes(entry.maintenanceMode)) {
       assert.match(entry.version, /^0\.1\.\d+$/);
       assert.equal(entry.releaseVersioning, "independent");
       assert.equal(entry.toolContract, false);
@@ -108,7 +114,7 @@ test("workspace package metadata matches maintenance/manifest.json", () => {
     const license = readFileSync(join(dir, "LICENSE"), "utf8");
     assert.match(license, /^MIT License/);
     assert.ok(existsSync(join(dir, "MAINTENANCE.md")), `${entry.id}/MAINTENANCE.md must exist`);
-    assert.ok(Array.isArray(pkg.contributors) && pkg.contributors.length > 0, `${entry.id} must list upstream attribution`);
+    if (entry.upstreamPackage) assert.ok(Array.isArray(pkg.contributors) && pkg.contributors.length > 0, `${entry.id} must list upstream attribution`);
   }
 });
 
@@ -142,7 +148,9 @@ test("each workspace packs its own entrypoint, LICENSE and maintenance records o
       assert.ok(files.includes(path), `packed tarball is missing ${path}`);
     }
     for (const path of entry.sourceFiles ?? []) assert.ok(files.includes(path), `packed tarball is missing declared source ${path}`);
-    if (["manual-fork", "selective-fork"].includes(entry.maintenanceMode)) {
+    if (entry.id === "pi-task-router-lean") {
+      for (const asset of ["routing.toml", "AGENTS.md", "src/config.mjs", "pi-native/agents/task-router-native-configured.md"]) assert.ok(files.includes(asset), asset);
+    } else if (["manual-fork", "selective-fork"].includes(entry.maintenanceMode)) {
       assert.ok(files.includes("core.ts"), `${entry.id} tarball must include its standalone core`);
     }
     assert.ok(!files.some((path) => path.startsWith("packages/") || path.startsWith("node_modules/")));

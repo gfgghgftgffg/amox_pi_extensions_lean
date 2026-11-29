@@ -2,7 +2,7 @@
 
 [English](npm-publishing.md)
 
-本仓库包含六个独立扩展包，由 [Release 工作流](../.github/workflows/release.yml) 通过 GitHub OIDC Trusted Publishing 将各包每次发版经三平台验证的 `.tgz` 归档发布至公共 npm。各包的实际可用性以对应 Release 的 npm job 和公共 npm 元数据为准。任何新增扩展包必须先完成下文的首次发布引导，随后才能交由 OIDC 无人值守发布。
+本仓库包含七个独立扩展包，由 [Release 工作流](../.github/workflows/release.yml) 通过 GitHub OIDC Trusted Publishing 将各包每次发版经三平台验证的 `.tgz` 归档发布至公共 npm。各包的实际可用性以对应 Release 的 npm job 和公共 npm 元数据为准。任何新增扩展包必须先完成下文的首次发布引导，随后才能交由 OIDC 无人值守发布。
 
 ## 按包独立发版机制
 
@@ -20,6 +20,7 @@
 - `@gfgghgftgffg/pi-goal-x-lean`
 - `@gfgghgftgffg/amox-pi-sync`
 - `@gfgghgftgffg/amox-high-level`
+- `@gfgghgftgffg/pi-task-router-lean`
 
 | 配置项 | 必填值 |
 | --- | --- |

@@ -15,7 +15,7 @@
 
 - **极低首轮开销** — 常驻声明仅保留高频参数，低频配置收敛至按需 `help` 查询与 JSON `input` 透传。
 - **原汁原味的上游执行** — lean 门面以精确 npm 依赖引入上游引擎，不复制业务源码，完整保留上游校验与渲染体验。
-- **完全独立解耦** — 六个扩展在 Linux、macOS、Windows 上独立发版、按需安装、互不绑架。
+- **独立安装** — 各扩展独立发版，按需安装。
 - **跨扩展协同体验** — 针对性适配让 `pi-goal-x-lean` 与 `pi-subagents-lean` 在父子会话隔离及后台任务等待上无缝配合，并在当前会话拥有活跃 Goal 时自动收起 `rpiv-todo-lean` 面板；边界说明见[协同适配文档](packages/pi-goal-x-lean/MAINTENANCE.md#subagents-and-workflow-integration-boundaries)。
 
 ## 扩展一览
@@ -25,6 +25,7 @@
 | [pi-web-access-lean](packages/pi-web-access-lean/README.zh-CN.md) | `web_access` 工具 | 联网搜索、事实核验、网页抓取、结果续取与本地 PDF 提取 | Pi `>=1.1.0` |
 | [rpiv-todo-lean](packages/rpiv-todo-lean/README.zh-CN.md) | `todo` 工具 + `/todos` | 会话级任务列表、依赖关系、批量创建与可折叠终端进度面板 | Pi `>=1.1.0` |
 | [pi-subagents-lean](packages/pi-subagents-lean/README.zh-CN.md) | `subagent` 工具 | 前后台子 Agent 派发、中途引导、结果查询与脚本化工作流 | Pi `>=1.1.0` |
+| [pi-task-router-lean](packages/pi-task-router-lean/README.zh-CN.md) | `task_router` 工具 | 按角色选择模型、配置工具白名单并派发原生 workflow | Pi `1.7.0` |
 | [pi-goal-x-lean](packages/pi-goal-x-lean/README.zh-CN.md) | `get_goal` + `goal` 工具、`/goal*` | 持久目标规划、里程碑追踪、自动续跑与完成审计 | Pi `>=1.7.0 <2.0.0` |
 | [amox-pi-sync](packages/amox-pi-sync/README.zh-CN.md) | `/sync-*`、`/delete-session`（无模型工具） | 私有 SSH Git 原始数据同步、删除传播、会话树定向删除、孤儿清理、备份与诊断 | Pi `>=1.1.0`、Git + SSH |
 | [amox-high-level](packages/amox-high-level/README.zh-CN.md) | `/hl*`、`+hl`（无模型工具） | 不污染后续上下文的只读高层总结卡片，支持多触发模式、独立思考预算、历史回看与 Starline 菜单 | Pi `>=1.6.0` |
@@ -41,6 +42,8 @@ pi install npm:@gfgghgftgffg/pi-goal-x-lean
 pi install npm:@gfgghgftgffg/amox-pi-sync
 pi install npm:@gfgghgftgffg/amox-high-level
 ```
+
+公开 npm 包可用后，可通过 `pi install npm:@gfgghgftgffg/pi-task-router-lean` 安装。下方的源码安装器也支持该包。
 
 后续统一升级已安装的扩展：
 
@@ -62,6 +65,7 @@ cd amox_pi_extensions_lean
 node scripts/install-extension.mjs pi-web-access-lean
 node scripts/install-extension.mjs rpiv-todo-lean
 node scripts/install-extension.mjs pi-subagents-lean
+node scripts/install-extension.mjs pi-task-router-lean
 node scripts/install-extension.mjs pi-goal-x-lean
 node scripts/install-extension.mjs amox-pi-sync
 node scripts/install-extension.mjs amox-high-level

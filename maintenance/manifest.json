@@ -119,6 +119,38 @@
       "releaseVersioning": "independent",
       "toolContract": false,
       "registeredTools": []
+    },
+    {
+      "id": "pi-task-router-lean",
+      "path": "packages/pi-task-router-lean",
+      "packageName": "@gfgghgftgffg/pi-task-router-lean",
+      "version": "0.1.0",
+      "entry": "index.ts",
+      "maintenanceMode": "manual-fork",
+      "releaseVersioning": "independent",
+      "toolContract": false,
+      "sourceFiles": [
+        "AGENTS.md",
+        "routing.toml",
+        "docs/pi-native.md",
+        "pi-native/agents/task-router-native-coding.md",
+        "pi-native/agents/task-router-native-configured.md",
+        "pi-native/agents/task-router-native-general.md",
+        "pi-native/agents/task-router-native-reasoning.md",
+        "pi-native/agents/task-router-native-search.md",
+        "pi-native/agents/task-router-native-verify.md",
+        "pi-native/skills/task-routing/SKILL.md",
+        "roles/coding.md",
+        "roles/general.md",
+        "roles/reasoning.md",
+        "roles/search.md",
+        "roles/verify.md",
+        "src/config.mjs",
+        "src/pi-native.mjs",
+        "src/pi-native-templates.mjs",
+        "src/pi-native-tool-scope.mjs"
+      ],
+      "registeredTools": ["task_router"]
     }
   ]
 }

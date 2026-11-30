@@ -18,6 +18,7 @@ import {
 	type SelectItem,
 	Text,
 	truncateToWidth,
+	type TUI,
 	visibleWidth,
 } from "@earendil-works/pi-tui";
 import {
@@ -96,6 +97,29 @@ type DetailRow = { label: string; value: string; tone?: Tone };
 type SelectChoice = { value: string; label: string };
 
 const STATUS_KEY = HIGH_LEVEL_ENTRY;
+const WAIT_WIDGET_KEY = `${HIGH_LEVEL_ENTRY}:wait`;
+// Four-line bongo. The ear is one arch and the lowered paw is one stroke.
+// Head, keyboard, and the Summarizing label stay on the same row.
+const BONGO_REST = [
+	"    ⣀⠤⠒⠛⠒⠤⣄⣀    ",
+	" ⣾⠉⠛ ⢠⢀⣀   ⢈⡉⠚⢹⠂",
+	" ⠉⠁⠐⠒⠦⠤⢤⣀⡐⢲⡏⠉ ⠸⡀",
+	"          ⠈⠉⠉⠓⠒⠛",
+];
+const BONGO_LEFT = [
+	"    ⣀⠤⠒⠛⠒⠤⣄⣀    ",
+	" ⣾⠉⠛ ⢠⢀⣀   ⠈⠉⠚⢹⠂",
+	" ⠉⠁⠐⠒⠦⠤⢤⣀⣀⡀   ⠸⡀",
+	"          ⣠⠞⠒⠓⠒⠃",
+];
+const BONGO_RIGHT = [
+	"    ⣀⠤⠒⠛⠒⠤⣄⣀    ",
+	" ⢀⠰⠊ ⢠⢀⣀   ⢈⡉⠚⢹⠂",
+	"⢀⠤⠤⠤⠤⠦⠤⢤⣀⡐⢲⡏⠉ ⠸⡀",
+	"          ⠈⠉⠉⠓⠒⠛",
+];
+const BONGO_FRAMES = [BONGO_LEFT, BONGO_REST, BONGO_RIGHT, BONGO_REST];
+const WAIT_FRAMES = ["▹▹▹", "▸▹▹", "▹▸▹", "▹▹▸"];
 const MENU_HINT = "↑↓ Enter Esc";
 const MODE_LABELS: Record<SummaryMode, string> = {
 	manual: "Manual",
@@ -333,6 +357,7 @@ export default function (pi: ExtensionAPI) {
 	const tracker = new RunTracker();
 	let config = loadConfig();
 	let summarizing = false;
+	let showingWait = false;
 	let pillAnchor: PillAnchor | undefined;
 	let pillUnregister: (() => void) | undefined;
 	let bubble: PillBubbleHandle | undefined;
@@ -390,11 +415,71 @@ export default function (pi: ExtensionAPI) {
 		return true;
 	}
 
+	function bongoLines(theme: Theme, tick: number, columns: number): string[] {
+		const art = BONGO_FRAMES[tick % BONGO_FRAMES.length] ?? BONGO_FRAMES[0];
+		const mark = WAIT_FRAMES[Math.floor(tick / 2) % WAIT_FRAMES.length] ?? WAIT_FRAMES[0];
+		const status = `${theme.fg("accent", mark)} ${theme.fg("muted", "Summarizing")}`;
+		const inner = columns < 6 ? columns : columns - 4;
+		const row = Math.min(1, art.length - 1);
+		const host = (art[row] ?? "").trimEnd();
+		if (visibleWidth(host) + 2 + visibleWidth(status) <= inner) {
+			return art.map((line, index) => (index === row ? `${line}  ${status}` : line));
+		}
+		return [...art, status];
+	}
+
+	function summaryWait(tui: TUI, theme: Theme) {
+		let frame = 0;
+		const timer = setInterval(() => {
+			frame = (frame + 1) % BONGO_FRAMES.length;
+			tui.requestRender();
+		}, 80);
+		timer.unref?.();
+		const paintBg =
+			typeof theme.bg === "function" ? (line: string) => theme.bg("customMessageBg", line) : undefined;
+		return {
+			invalidate() {},
+			render(width: number) {
+				return frameLines(
+					bongoLines(theme, frame, Math.floor(width)),
+					Math.floor(width),
+					(text) => theme.fg("borderAccent", text),
+					visibleWidth,
+					paintBg,
+				);
+			},
+			dispose() {
+				clearInterval(timer);
+			},
+		};
+	}
+
+	function showWait(ctx: ExtensionContext): void {
+		if (showingWait || typeof ctx.ui.setWidget !== "function") return;
+		showingWait = true;
+		ctx.ui.setWidget(WAIT_WIDGET_KEY, summaryWait, { placement: "aboveEditor" });
+	}
+
+	function hideWait(ctx: ExtensionContext): void {
+		if (!showingWait || typeof ctx.ui.setWidget !== "function") return;
+		showingWait = false;
+		ctx.ui.setWidget(WAIT_WIDGET_KEY, undefined);
+	}
+
 	function syncStatus(ctx: ExtensionContext): void {
-		if (summarizing) ctx.ui.setStatus(STATUS_KEY, "HL: summarizing");
-		else if (tracker.isArmed()) ctx.ui.setStatus(STATUS_KEY, "HL: armed");
-		else if (menuAPI(ctx)) ctx.ui.setStatus(STATUS_KEY, "HL: ready");
-		else ctx.ui.setStatus(STATUS_KEY, undefined);
+		if (summarizing) {
+			ctx.ui.setStatus(STATUS_KEY, "HL: summarizing");
+			showWait(ctx);
+		} else if (tracker.isArmed()) {
+			ctx.ui.setStatus(STATUS_KEY, "HL: armed");
+			hideWait(ctx);
+		} else if (menuAPI(ctx)) {
+			ctx.ui.setStatus(STATUS_KEY, "HL: ready");
+			hideWait(ctx);
+		} else {
+			ctx.ui.setStatus(STATUS_KEY, undefined);
+			hideWait(ctx);
+		}
 		bubble?.refresh();
 	}
 
@@ -970,6 +1055,8 @@ export default function (pi: ExtensionAPI) {
 		config = loadConfig(ctx);
 		tracker.reset();
 		summarizing = false;
+		showingWait = false;
+		ctx.ui.setWidget?.(WAIT_WIDGET_KEY, undefined);
 		pillAnchor = undefined;
 		bubble?.close();
 		bubble = undefined;
@@ -990,7 +1077,9 @@ export default function (pi: ExtensionAPI) {
 		pillUnregister?.();
 		pillUnregister = undefined;
 		pillAnchor = undefined;
+		showingWait = false;
 		ctx.ui.setStatus(STATUS_KEY, undefined);
+		ctx.ui.setWidget?.(WAIT_WIDGET_KEY, undefined);
 	});
 
 	pi.on("input", async (event, ctx) => {

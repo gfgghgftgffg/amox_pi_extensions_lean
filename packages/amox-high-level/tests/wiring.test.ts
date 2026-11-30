@@ -93,6 +93,7 @@ function context(
 ) {
 	const notices: string[] = [];
 	const statuses: (string | undefined)[] = [];
+	const widgets: { key: string; content: unknown }[] = [];
 	const streamCalls: { model: { provider?: string; id: string }; prompt: string; options: Record<string, unknown> }[] = [];
 	const models = overrides.availableModels ?? [
 		{ provider: "anthropic", id: "claude-opus-4-6", authed: true },
@@ -143,6 +144,9 @@ function context(
 			setStatus: (_key: string, value: string | undefined) => {
 				statuses.push(value);
 			},
+			setWidget: (key: string, content: unknown) => {
+				widgets.push({ key, content });
+			},
 		},
 		isIdle: () => true,
 		sessionManager: {
@@ -156,6 +160,7 @@ function context(
 		...overrides,
 		notices,
 		statuses,
+		widgets,
 		streamCalls,
 		get calls() {
 			return streamCalls.length;
@@ -164,6 +169,7 @@ function context(
 	return ctx as unknown as ExtensionContext & {
 		notices: string[];
 		statuses: (string | undefined)[];
+		widgets: { key: string; content: unknown }[];
 		streamCalls: typeof streamCalls;
 		calls: number;
 	};
@@ -388,6 +394,52 @@ test(
 		assert.equal(ctx.calls, 0);
 		assert.equal(appended.length, 0);
 		assert.match(ctx.notices.at(-1) ?? "", /already brief/);
+	}),
+);
+
+test(
+	"a summary request shows a waiting animation above the editor until it finishes",
+	withTempAgentDir(async () => {
+		const { commands } = install();
+		const ctx = context();
+		let during: { key: string; content: unknown } | undefined;
+		const registry = ctx.modelRegistry as {
+			streamSimple: (...args: unknown[]) => { result: () => Promise<unknown> };
+		};
+		const streamSimple = registry.streamSimple.bind(registry);
+		registry.streamSimple = (...args: unknown[]) => {
+			const stream = streamSimple(...args);
+			const finish = stream.result.bind(stream);
+			stream.result = async () => {
+				during = ctx.widgets.at(-1);
+				return finish();
+			};
+			return stream;
+		};
+
+		await commands.get("hl")?.handler("", ctx);
+
+		assert.equal(during?.key, `${HIGH_LEVEL_ENTRY}:wait`);
+		assert.equal(typeof during?.content, "function");
+		const widget = (
+			during?.content as (
+				tui: { requestRender(): void },
+				theme: Theme,
+			) => { render: (width: number) => string[]; dispose?: () => void }
+		)({ requestRender() {} }, theme(false));
+		try {
+			const lines = widget.render(80);
+			const text = lines.join("\n");
+			assert.match(text, /╭─ high-level /);
+			assert.match(text, /╰─/);
+			assert.match(text, /⣀⠤⠒⠛⠒⠤⣄⣀/);
+			assert.match(text, /⣠⠞⠒⠓⠒⠃/);
+			assert.ok(lines.some((line) => line.includes("⢠⢀⣀") && line.includes("▹▹▹") && line.includes("Summarizing")));
+			for (const line of lines) assert.equal(visibleWidth(line), 80);
+		} finally {
+			widget.dispose?.();
+		}
+		assert.equal(ctx.widgets.at(-1)?.content, undefined);
 	}),
 );
 

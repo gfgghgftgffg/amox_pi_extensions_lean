@@ -25,7 +25,7 @@
       "id": "rpiv-todo-lean",
       "path": "packages/rpiv-todo-lean",
       "packageName": "@gfgghgftgffg/rpiv-todo-lean",
-      "version": "0.1.18",
+      "version": "0.1.19",
       "entry": "index.ts",
       "upstreamPackage": "@juicesharp/rpiv-todo",
       "upstreamVersion": "2.16.0",
@@ -42,7 +42,7 @@
       "id": "pi-subagents-lean",
       "path": "packages/pi-subagents-lean",
       "packageName": "@gfgghgftgffg/pi-subagents-lean",
-      "version": "0.1.27",
+      "version": "0.1.28",
       "entry": "index.ts",
       "upstreamPackage": "@tintinweb/pi-subagents",
       "upstreamEntry": "dist/index.js",
@@ -56,7 +56,7 @@
       "id": "pi-goal-x-lean",
       "path": "packages/pi-goal-x-lean",
       "packageName": "@gfgghgftgffg/pi-goal-x-lean",
-      "version": "0.1.9",
+      "version": "0.1.10",
       "entry": "index.ts",
       "maintenanceMode": "original-facade",
       "sourceFiles": [
@@ -67,10 +67,10 @@
       ],
       "upstreamPackage": "pi-goal-x",
       "upstreamEntry": "extensions/goal.ts",
-      "upstreamVersion": "0.35.4",
+      "upstreamVersion": "0.35.5",
       "upstreamRepository": "https://github.com/tmonk/pi-goal-x.git",
       "upstreamSource": "npm",
-      "upstreamRef": "npm:pi-goal-x@0.35.4",
+      "upstreamRef": "npm:pi-goal-x@0.35.5",
       "modelVisibleMetrics": true,
       "registeredTools": [
         "get_goal",
@@ -150,7 +150,9 @@
         "src/pi-native-templates.mjs",
         "src/pi-native-tool-scope.mjs"
       ],
-      "registeredTools": ["task_router"]
+      "registeredTools": [
+        "task_router"
+      ]
     }
   ]
 }

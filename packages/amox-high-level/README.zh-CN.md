@@ -20,6 +20,7 @@
 - 四种总结模式：手动、自动、最小字符数、最小行数。
 - 总结请求可单独选择思考等级。
 - 内联自定义 Prompt，支持 `{{question}}` 和 `{{answer}}`。
+- 总结运行期间在编辑器上方显示 4 行盲文猫拍桌等待动画卡片，完成后自动消失。
 - Session 历史：可打开原始回复或重新生成摘要。
 - pi-starline 中的 `HL` 状态 pill，点击打开状态和操作菜单。
 - 没有 pi-starline 时回退到 Pi 原生菜单。
@@ -80,6 +81,11 @@ Input:
 We need to cut cold-start latency in the image pipeline. Compare the two caching
 approaches and recommend one, with the main trade-off. +hl
 ```
+
+总结请求运行期间，编辑器上方会显示 4 行动态等待卡片，完成后自动清除：
+
+![高层总结等待动画（抬爪）](assets/wait-animation-rest.png)
+![高层总结等待动画（拍桌）](assets/wait-animation-tap.png)
 
 原始回复可能很长，卡片保持简短：
 

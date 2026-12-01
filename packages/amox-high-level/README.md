@@ -20,6 +20,7 @@ Long answers are useful once and noisy afterwards. `amox-high-level` records a s
 - Four summary modes: manual, auto, minimum characters, minimum lines.
 - Separate thinking level for summary requests.
 - Inline custom prompt with `{{question}}` and `{{answer}}` placeholders.
+- Animated 4-line braille Bongo Cat waiting card shown above the editor while a summary runs.
 - Session history with open-original and regenerate actions.
 - A clickable `HL` pill in pi-starline for status and actions.
 - Native Pi menus as a fallback when pi-starline is unavailable.
@@ -80,6 +81,11 @@ Input:
 We need to cut cold-start latency in the image pipeline. Compare the two caching
 approaches and recommend one, with the main trade-off. +hl
 ```
+
+While the summary request is running, a 4-line animated waiting card appears above the editor and clears automatically once finished:
+
+![High-level waiting animation (resting)](assets/wait-animation-rest.png)
+![High-level waiting animation (tapping)](assets/wait-animation-tap.png)
 
 The reply may be long. The card is short:
 

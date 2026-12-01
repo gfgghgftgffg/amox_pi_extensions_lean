@@ -1,25 +1,27 @@
 # Local upstream maintenance
 
-Base: bf43927bda79ceee6aeb169e78834cb1cdcc8efc
-Release after verified merge: @gfgghgftgffg/pi-goal-x-lean@0.1.9
-Release after human merge: @gfgghgftgffg/pi-task-router-lean@0.1.0
-Release after human merge: @gfgghgftgffg/pi-task-router-lean@0.1.1
+Base: ca834d7a55332bec791505df6506e25ba7bc3109
+Release after verified merge: @gfgghgftgffg/rpiv-todo-lean@0.1.19
+Release after verified merge: @gfgghgftgffg/pi-subagents-lean@0.1.28
+Release after verified merge: @gfgghgftgffg/pi-goal-x-lean@0.1.10
 
-<!-- amox-release-summary:@gfgghgftgffg/pi-task-router-lean@0.1.1:start -->
-- Custom tool templates now check the Pi tool registry capabilities at runtime. Newer Pi versions can use configured tool templates when the required interfaces are available.
-- List optional role descriptions when discovering routes, so the parent can choose the appropriate role before comparing its model candidates.
-<!-- amox-release-summary:@gfgghgftgffg/pi-task-router-lean@0.1.1:end -->
+<!-- amox-release-summary:@gfgghgftgffg/rpiv-todo-lean@0.1.19:start -->
+- Embedded Pi hosts can now read Goal dashboard snapshots and settings or request controls through the upstream in-process event bus, without mounting the terminal widget. This adds no model tools.
+- `/goal-status verbose` can report changes to the tool list, system prompt or settled history between provider requests, helping diagnose prompt-cache misses.
+- Reviewed the Todo and Subagents lean-author updates against the exact before/after sources. Their engine pins already match; existing RPC session isolation, native result forwarding and Goal child-session ownership are preserved.
+<!-- amox-release-summary:@gfgghgftgffg/rpiv-todo-lean@0.1.19:end -->
 
-<!-- amox-release-summary:@gfgghgftgffg/pi-task-router-lean@0.1.0:start -->
-- Route Pi subagents and native workflow steps through configurable model candidates. The bundled routing file defines five roles and nine candidates.
-- Set each role’s instructions and tool allowlist in `routing.toml`. Run `/reload` to apply edits to new dispatches.
-<!-- amox-release-summary:@gfgghgftgffg/pi-task-router-lean@0.1.0:end -->
+<!-- amox-release-summary:@gfgghgftgffg/pi-subagents-lean@0.1.28:start -->
+- Embedded Pi hosts can now read Goal dashboard snapshots and settings or request controls through the upstream in-process event bus, without mounting the terminal widget. This adds no model tools.
+- `/goal-status verbose` can report changes to the tool list, system prompt or settled history between provider requests, helping diagnose prompt-cache misses.
+- Reviewed the Todo and Subagents lean-author updates against the exact before/after sources. Their engine pins already match; existing RPC session isolation, native result forwarding and Goal child-session ownership are preserved.
+<!-- amox-release-summary:@gfgghgftgffg/pi-subagents-lean@0.1.28:end -->
 
-<!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.9:start -->
-- Goal now pauses after repeated automatic runs without counted tool calls (four by default in ordinary mode), with optional goal runtime and audit limits available through upstream settings.
-- Goal prompt caching can resume from matching saved session history; `/goal-status verbose` reports observed cache reads when usage data is available. Resuming over RPC no longer waits for TUI-only focus or resume prompts.
-- A trusted project verification command can run before completion auditing and reject completion on failure. The docs explain headless auto-confirmation and how to keep approval-file sync an explicit choice. The two-tool model surface and tracked subagent wait behavior are unchanged.
-<!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.9:end -->
+<!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.10:start -->
+- Embedded Pi hosts can now read Goal dashboard snapshots and settings or request controls through the upstream in-process event bus, without mounting the terminal widget. This adds no model tools.
+- `/goal-status verbose` can report changes to the tool list, system prompt or settled history between provider requests, helping diagnose prompt-cache misses.
+- Reviewed the Todo and Subagents lean-author updates against the exact before/after sources. Their engine pins already match; existing RPC session isolation, native result forwarding and Goal child-session ownership are preserved.
+<!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.10:end -->
 
 Source review: [agent-review.md](agent-review.md).
 

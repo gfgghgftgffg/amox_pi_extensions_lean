@@ -535,3 +535,9 @@
 - `sources.json` 的作者提交 `97e0c181a4cbe7b80967de607fdbe03e9e9345eb` → `30c53d8a63add7c9c6bbfd00a2d0689448a377bf`。完整比较两版 `index.ts`、`package.json` 与双语 README。作者引擎 pin 从 0.23.1 移至 0.26.2，本仓已固定该版本（npm gitHead `e9bd10502cd512288642bd8a97c169042a2310b9`）。本次未提供新引擎版本对或新 CHANGELOG。
 - 作者仅修改 `run_in_background` 描述以及两条提示，分别压缩 result/steer 字段说明、推荐有依赖时用 `result` 的 JSON `wait`。工具、参数类型、必填字段、默认值及执行逻辑无变化。适配现有可选布尔字段的描述，说明 `false` 请求在调用内获得结果，Agent 配置可要求后台运行。保留高级 JSON、直接字段优先、`help`、显式 workflow 请求及等待通知的现有提示，并补充默认不等待与阻塞时的 `wait` 用法。双语 README 同步当前用法。首轮检查报告门面元数据 1260 字符，超过 1200 字符预算。压缩工具描述和提示措辞，保留原有规则与预算断言。
 - 继续使用 npm `dist/index.js` 和 `dist/child-context.js`。显式 op、typebox v1 校验、启动名单正则、五参数执行、原生结果/渲染/通知、global v1 及空 branch fallback 沿用本地实现。作者的 `src` 入口、旧有入参推断与测量均不复用。现有真实运行时集成测试追加一条提示回归，核对门面描述、可选字段与从 help 文本解析出的真实 `wait` schema。联合验收仍覆盖 goal 与 subagents，发布选择由固定脚本管理。
+
+## 本次 lean-only 审查：作者同步 0.26.3
+
+- `sources.json` 作者 `30c53d8a63add7c9c6bbfd00a2d0689448a377bf` → `5c1c98022479dae54d74c692c171d3dcfe02fc8c`。两版 205 行 `index.ts` 一致；没有工具、参数、默认值、提示、执行或渲染变动。`package.json` 的作者包装从 0.26.3 到 0.26.4、引擎 pin 从 0.26.2 到 0.26.3；本仓已有 0.26.3，不复制作者版本、锁文件或测量。
+- 不复用已有的 `src/index.ts`、可选 op 推断、对象 `input` 或作者显示装饰器；保留已发布 dist 两个入口、显式 op、启动类型列表、真实校验、执行／原生渲染委派、空 branch fallback 与 global v1 child-context。不修改门面或移植测试，继续联合验证 Goal 与 Subagents。
+- 未提供引擎 before/after 或新 CHANGELOG；稳定版 gitHead 仍为 `1d35501a1c8ec0c8a3cd38886f7edbfadd3f1388`，不采用或声称审查远端 `3ebbb5ff04600191ed0ce5438a8a2836aca7b36f`。

@@ -36,7 +36,7 @@
       ],
       "upstreamGitHead": "a410e921cdfb883cea421aad5ebc480a5a06b763",
       "leanRepository": "https://github.com/kunkun9527/rpiv-todo-lean.git",
-      "leanCommit": "b9b799537282eb7c37d4bae28c47232cd6e49936"
+      "leanCommit": "b023d75b8f7f63af5d35952241ed72778846fdcb"
     },
     {
       "id": "pi-subagents-lean",
@@ -50,7 +50,7 @@
       "upstreamRepository": "https://github.com/tintinweb/pi-subagents.git",
       "upstreamGitHead": "1d35501a1c8ec0c8a3cd38886f7edbfadd3f1388",
       "leanRepository": "https://github.com/kunkun9527/pi-subagents-lean.git",
-      "leanCommit": "30c53d8a63add7c9c6bbfd00a2d0689448a377bf"
+      "leanCommit": "5c1c98022479dae54d74c692c171d3dcfe02fc8c"
     },
     {
       "id": "pi-goal-x-lean",

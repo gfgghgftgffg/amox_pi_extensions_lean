@@ -474,17 +474,15 @@ export default function (pi: ExtensionAPI) {
 	function syncStatus(ctx: ExtensionContext): void {
 		if (summarizing) {
 			ctx.ui.setStatus(STATUS_KEY, "HL: summarizing");
-			showWait(ctx);
 		} else if (tracker.isArmed()) {
 			ctx.ui.setStatus(STATUS_KEY, "HL: armed");
-			hideWait(ctx);
 		} else if (menuAPI(ctx)) {
 			ctx.ui.setStatus(STATUS_KEY, "HL: ready");
-			hideWait(ctx);
 		} else {
 			ctx.ui.setStatus(STATUS_KEY, undefined);
-			hideWait(ctx);
 		}
+		if (summarizing && ctx.mode === "tui" && !menuAPI(ctx) && config.waitingAnimation) showWait(ctx);
+		else hideWait(ctx);
 		bubble?.refresh();
 	}
 
@@ -1022,8 +1020,11 @@ export default function (pi: ExtensionAPI) {
 				{ value: "timeout", label: `Timeout: ${Math.round(config.timeoutMs / 1000)}s` },
 				{ value: "prompt", label: `Prompt: ${config.prompt === DEFAULT_SUMMARY_PROMPT ? "built-in" : "inline custom"}` },
 				{ value: "fallback", label: `Fallback menu: ${config.fallbackMenu ? "On" : "Off"}` },
-				{ value: "done", label: "Done" },
 			];
+			if (!menuAPI(ctx)) {
+				choices.push({ value: "waitingAnimation", label: `Waiting animation: ${config.waitingAnimation ? "On" : "Off"}` });
+			}
+			choices.push({ value: "done", label: "Done" });
 			const picked = await selectChoice(ctx, "High-level settings", choices, {
 				rows: statusRows(ctx),
 				current: "done",
@@ -1044,7 +1045,10 @@ export default function (pi: ExtensionAPI) {
 				}
 			} else if (picked === "timeout") await editTimeout(ctx);
 			else if (picked === "prompt") await editPrompt(ctx);
-			else if (picked === "fallback") {
+			else if (picked === "waitingAnimation") {
+				const enabled = !config.waitingAnimation;
+				updateConfig(ctx, { ...config, waitingAnimation: enabled }, `High-level waiting animation ${enabled ? "enabled" : "disabled"}`);
+			} else if (picked === "fallback") {
 				const enabled = !config.fallbackMenu;
 				updateConfig(ctx, { ...config, fallbackMenu: enabled }, `High-level fallback menu ${enabled ? "enabled" : "disabled"}`);
 			}

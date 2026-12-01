@@ -401,7 +401,7 @@ test(
 	"a summary request shows a waiting animation above the editor until it finishes",
 	withTempAgentDir(async () => {
 		const { commands } = install();
-		const ctx = context();
+		const ctx = context({ mode: "tui" });
 		let during: { key: string; content: unknown } | undefined;
 		const registry = ctx.modelRegistry as {
 			streamSimple: (...args: unknown[]) => { result: () => Promise<unknown> };
@@ -670,6 +670,29 @@ test(
 );
 
 test(
+	"the native settings toggle persists and disables the waiting animation",
+	withTempAgentDir(async (dir) => {
+		const { commands } = install();
+		const ctx = context({ mode: "tui" });
+		const selections = ["Waiting animation: On", "Done"];
+		ctx.ui.select = async (_title, options) => {
+			const selection = selections.shift();
+			assert.ok(selection && options.includes(selection));
+			if (selection === "Done") assert.ok(options.includes("Waiting animation: Off"));
+			return selection;
+		};
+
+		await commands.get("hl-settings")?.handler("", ctx);
+		const saved = JSON.parse(fs.readFileSync(path.join(dir, "pi-high-level.json"), "utf8"));
+		assert.equal(saved.waitingAnimation, false);
+
+		await install().commands.get("hl")?.handler("", ctx);
+		assert.equal(ctx.calls, 1);
+		assert.deepEqual(ctx.widgets, []);
+	}),
+);
+
+test(
 	"the settings mode picker saves a threshold-specific summary mode",
 	withTempAgentDir(async (dir) => {
 		const { commands } = install();
@@ -709,7 +732,7 @@ test(
 		const symbol = Symbol.for("pi-starline.pill-api.v1");
 		(globalThis as any)[symbol] = api;
 		try {
-			const { handlers } = install();
+			const { handlers, commands } = install();
 			const ctx = context({ mode: "tui" });
 			await handlers.get("session_start")?.({ reason: "startup" } as never, ctx);
 
@@ -738,6 +761,12 @@ test(
 				.join("\n");
 			assert.match(settingsText, /Summary mode: Manual/);
 			assert.match(settingsText, /Summary thinking: Minimal/);
+			assert.doesNotMatch(settingsText, /Waiting animation/);
+
+			await commands.get("hl")?.handler("", ctx);
+			assert.equal(ctx.calls, 1);
+			assert.ok(ctx.statuses.includes("HL: summarizing"));
+			assert.ok(ctx.widgets.every(({ content }) => content === undefined));
 		} finally {
 			delete (globalThis as any)[symbol];
 		}

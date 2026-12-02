@@ -20,6 +20,7 @@ Long answers are useful once and noisy afterwards. `amox-high-level` records a s
 - Four summary modes: manual, auto, minimum characters, minimum lines.
 - Separate thinking level for summary requests.
 - Inline custom prompt with `{{question}}` and `{{answer}}` placeholders.
+- Animated 4-line braille Bongo Cat waiting card shown above the editor while a summary runs without pi-starline.
 - Session history with open-original and regenerate actions.
 - A clickable `HL` pill in pi-starline for status and actions.
 - Native Pi menus as a fallback when pi-starline is unavailable.
@@ -81,6 +82,11 @@ We need to cut cold-start latency in the image pipeline. Compare the two caching
 approaches and recommend one, with the main trade-off. +hl
 ```
 
+Without pi-starline, a 4-line animated waiting card appears above the editor during the summary request and clears when it finishes. Use **Waiting animation** in `/hl-settings` to turn it off:
+
+![High-level waiting animation (resting)](assets/wait-animation-rest.png)
+![High-level waiting animation (tapping)](assets/wait-animation-tap.png)
+
 The reply may be long. The card is short:
 
 ```text
@@ -140,7 +146,8 @@ All settings share `~/.pi/agent/pi-high-level.json`. Set `PI_CODING_AGENT_DIR` t
     "minLines": 28
   },
   "prompt": "Write three concise bullets.\n\n{{answer}}",
-  "fallbackMenu": true
+  "fallbackMenu": true,
+  "waitingAnimation": true
 }
 ```
 
@@ -151,6 +158,7 @@ All settings share `~/.pi/agent/pi-high-level.json`. Set `PI_CODING_AGENT_DIR` t
 - `auto.minChars` / `auto.minLines`: thresholds used by the selected mode.
 - `prompt`: summary instructions. If the file or prompt is missing, or the prompt is blank, the extension writes the built-in text on startup. Existing custom prompts are preserved.
 - `fallbackMenu`: use Pi's native select menus when pi-starline is unavailable. Defaults to `true`.
+- `waitingAnimation`: show the waiting card without pi-starline. Defaults to `true`.
 
 Configs written with the old `auto.enabled` field are migrated to `mode` automatically.
 

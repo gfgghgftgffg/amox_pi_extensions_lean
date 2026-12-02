@@ -107,6 +107,8 @@ export interface HighLevelConfig {
 	prompt: string;
 	/** Use Pi's native select menus when pi-starline is unavailable. */
 	fallbackMenu: boolean;
+	/** Show the summary waiting animation in the TUI without pi-starline. */
+	waitingAnimation: boolean;
 }
 
 export interface HighLevelCard {
@@ -144,6 +146,7 @@ export function defaultConfig(): HighLevelConfig {
 		},
 		prompt: DEFAULT_SUMMARY_PROMPT,
 		fallbackMenu: true,
+		waitingAnimation: true,
 	};
 }
 
@@ -161,6 +164,7 @@ export function normalizeConfig(raw: unknown): HighLevelConfig {
 	const mode = typeof record.mode === "string" ? parseSummaryMode(record.mode) : undefined;
 	if (mode) base.mode = mode;
 	if (typeof record.fallbackMenu === "boolean") base.fallbackMenu = record.fallbackMenu;
+	if (typeof record.waitingAnimation === "boolean") base.waitingAnimation = record.waitingAnimation;
 	if (typeof record.timeoutMs === "number" && Number.isFinite(record.timeoutMs)) {
 		base.timeoutMs = Math.min(120_000, Math.max(3_000, Math.round(record.timeoutMs)));
 	}

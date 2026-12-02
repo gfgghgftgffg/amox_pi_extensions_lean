@@ -18,6 +18,7 @@ import {
 	type SelectItem,
 	Text,
 	truncateToWidth,
+	type TUI,
 	visibleWidth,
 } from "@earendil-works/pi-tui";
 import {
@@ -96,6 +97,29 @@ type DetailRow = { label: string; value: string; tone?: Tone };
 type SelectChoice = { value: string; label: string };
 
 const STATUS_KEY = HIGH_LEVEL_ENTRY;
+const WAIT_WIDGET_KEY = `${HIGH_LEVEL_ENTRY}:wait`;
+// Four-line Bongo Cat drawn on a 44x16 braille dot grid.
+// Both ears, the tilted face, the desk slope, and row 2 width stay fixed across frames.
+const BONGO_REST = [
+	"      ⡠⠊⠢⣀⣀⣀⣀⣀⣀⡠⠒⢄",
+	"  ⢀⠔⠢⠊ ⢠⡄⢀ ⡀⢀⢀⡀   ⠡⡀",
+	"  ⠈⠒⠤⠤⢄⣀⣀⣀⡉⠈⠁⠈⠁⡠⠤⡀ ⢣",
+	"          ⠈⠉⠉⠉⠙⠒⠒⠚⠤⠼⠤⠄",
+];
+const BONGO_LEFT = [
+	"      ⡠⠊⠢⣀⣀⣀⣀⣀⣀⡠⠒⢄",
+	"  ⢀⠔⠢⠊ ⢠⡄⢀ ⡀⢀⢀⡀   ⠡⡀",
+	"  ⠈⠒⠤⠤⢄⣀⣀⣀⡉⠈⠁⠈⢁⣀⣀  ⢣",
+	"          ⠈⠉⠩⢃⠣⠤⠤⢃⠠⠼⠤⠄",
+];
+const BONGO_RIGHT = [
+	"      ⡠⠊⠢⣀⣀⣀⣀⣀⣀⡠⠒⢄",
+	" ⡀  ⢠⠊ ⢠⡄⢀ ⡀⢀⢀⡀   ⠡⡀",
+	" ⠈⡔⠒⠒⡄⢀⣀⣀⣀⡉⠈⠁⠈⠁⡠⠤⡀ ⢣",
+	" ⠔⠈⠉⠉⠠⡀   ⠈⠉⠉⠉⠙⠒⠒⠚⠤⠼⠤⠄",
+];
+const BONGO_FRAMES = [BONGO_LEFT, BONGO_REST, BONGO_RIGHT, BONGO_REST];
+const WAIT_FRAMES = ["▹▹▹", "▸▹▹", "▹▸▹", "▹▹▸"];
 const MENU_HINT = "↑↓ Enter Esc";
 const MODE_LABELS: Record<SummaryMode, string> = {
 	manual: "Manual",
@@ -333,6 +357,7 @@ export default function (pi: ExtensionAPI) {
 	const tracker = new RunTracker();
 	let config = loadConfig();
 	let summarizing = false;
+	let showingWait = false;
 	let pillAnchor: PillAnchor | undefined;
 	let pillUnregister: (() => void) | undefined;
 	let bubble: PillBubbleHandle | undefined;
@@ -390,11 +415,74 @@ export default function (pi: ExtensionAPI) {
 		return true;
 	}
 
+	function bongoLines(theme: Theme, tick: number, columns: number): string[] {
+		const inner = columns < 6 ? columns : columns - 4;
+		if (inner <= 0) return [""];
+		const art = BONGO_FRAMES[tick % BONGO_FRAMES.length] ?? BONGO_FRAMES[0];
+		const mark = WAIT_FRAMES[Math.floor(tick / 2) % WAIT_FRAMES.length] ?? WAIT_FRAMES[0];
+		const status = `${theme.fg("accent", mark)} ${theme.fg("muted", "Summarizing")}`;
+		const row = Math.min(2, art.length - 1);
+		const host = (art[row] ?? "").trimEnd();
+		if (visibleWidth(host) + 5 + visibleWidth(status) <= inner) {
+			return art.map((line, index) => (index === row ? `${line}     ${status}` : line));
+		}
+		return [
+			...art.map((line) => truncateToWidth(line, inner, "", false)),
+			truncateToWidth(status, inner, "", false),
+		];
+	}
+
+	function summaryWait(tui: TUI, theme: Theme) {
+		const cycle = BONGO_FRAMES.length * WAIT_FRAMES.length * 2;
+		let frame = 0;
+		const timer = setInterval(() => {
+			frame = (frame + 1) % cycle;
+			tui.requestRender();
+		}, 80);
+		timer.unref?.();
+		const paintBg =
+			typeof theme.bg === "function" ? (line: string) => theme.bg("customMessageBg", line) : undefined;
+		return {
+			invalidate() {},
+			render(width: number) {
+				return frameLines(
+					bongoLines(theme, frame, Math.floor(width)),
+					Math.floor(width),
+					(text) => theme.fg("borderAccent", text),
+					visibleWidth,
+					paintBg,
+				);
+			},
+			dispose() {
+				clearInterval(timer);
+			},
+		};
+	}
+
+	function showWait(ctx: ExtensionContext): void {
+		if (showingWait || typeof ctx.ui.setWidget !== "function") return;
+		showingWait = true;
+		ctx.ui.setWidget(WAIT_WIDGET_KEY, summaryWait, { placement: "aboveEditor" });
+	}
+
+	function hideWait(ctx: ExtensionContext): void {
+		if (!showingWait || typeof ctx.ui.setWidget !== "function") return;
+		showingWait = false;
+		ctx.ui.setWidget(WAIT_WIDGET_KEY, undefined);
+	}
+
 	function syncStatus(ctx: ExtensionContext): void {
-		if (summarizing) ctx.ui.setStatus(STATUS_KEY, "HL: summarizing");
-		else if (tracker.isArmed()) ctx.ui.setStatus(STATUS_KEY, "HL: armed");
-		else if (menuAPI(ctx)) ctx.ui.setStatus(STATUS_KEY, "HL: ready");
-		else ctx.ui.setStatus(STATUS_KEY, undefined);
+		if (summarizing) {
+			ctx.ui.setStatus(STATUS_KEY, "HL: summarizing");
+		} else if (tracker.isArmed()) {
+			ctx.ui.setStatus(STATUS_KEY, "HL: armed");
+		} else if (menuAPI(ctx)) {
+			ctx.ui.setStatus(STATUS_KEY, "HL: ready");
+		} else {
+			ctx.ui.setStatus(STATUS_KEY, undefined);
+		}
+		if (summarizing && ctx.mode === "tui" && !menuAPI(ctx) && config.waitingAnimation) showWait(ctx);
+		else hideWait(ctx);
 		bubble?.refresh();
 	}
 
@@ -932,8 +1020,11 @@ export default function (pi: ExtensionAPI) {
 				{ value: "timeout", label: `Timeout: ${Math.round(config.timeoutMs / 1000)}s` },
 				{ value: "prompt", label: `Prompt: ${config.prompt === DEFAULT_SUMMARY_PROMPT ? "built-in" : "inline custom"}` },
 				{ value: "fallback", label: `Fallback menu: ${config.fallbackMenu ? "On" : "Off"}` },
-				{ value: "done", label: "Done" },
 			];
+			if (!menuAPI(ctx)) {
+				choices.push({ value: "waitingAnimation", label: `Waiting animation: ${config.waitingAnimation ? "On" : "Off"}` });
+			}
+			choices.push({ value: "done", label: "Done" });
 			const picked = await selectChoice(ctx, "High-level settings", choices, {
 				rows: statusRows(ctx),
 				current: "done",
@@ -954,7 +1045,10 @@ export default function (pi: ExtensionAPI) {
 				}
 			} else if (picked === "timeout") await editTimeout(ctx);
 			else if (picked === "prompt") await editPrompt(ctx);
-			else if (picked === "fallback") {
+			else if (picked === "waitingAnimation") {
+				const enabled = !config.waitingAnimation;
+				updateConfig(ctx, { ...config, waitingAnimation: enabled }, `High-level waiting animation ${enabled ? "enabled" : "disabled"}`);
+			} else if (picked === "fallback") {
 				const enabled = !config.fallbackMenu;
 				updateConfig(ctx, { ...config, fallbackMenu: enabled }, `High-level fallback menu ${enabled ? "enabled" : "disabled"}`);
 			}
@@ -970,6 +1064,8 @@ export default function (pi: ExtensionAPI) {
 		config = loadConfig(ctx);
 		tracker.reset();
 		summarizing = false;
+		showingWait = false;
+		ctx.ui.setWidget?.(WAIT_WIDGET_KEY, undefined);
 		pillAnchor = undefined;
 		bubble?.close();
 		bubble = undefined;
@@ -990,7 +1086,9 @@ export default function (pi: ExtensionAPI) {
 		pillUnregister?.();
 		pillUnregister = undefined;
 		pillAnchor = undefined;
+		showingWait = false;
 		ctx.ui.setStatus(STATUS_KEY, undefined);
+		ctx.ui.setWidget?.(WAIT_WIDGET_KEY, undefined);
 	});
 
 	pi.on("input", async (event, ctx) => {

@@ -244,6 +244,12 @@
 - `tool/types.ts` 用本地 TypeBox 枚举解决 Pi 1.5 的静态类型兼容，JSON 枚举形态不变；新增 `action` 注解，不增删 action、字段或改调用默认值。门面仍复制后压缩 schema，继续用现有简短说明告知 action，并先委派上游参数预处理。`todo.ts` 仍执行 reducer 并持久化 `rpiv-todo-state`；响应含模型文本 `content[].text` 和快照 `details`，与卡片、面板或 `/todos` 通知的渲染文本分开。
 - `config.ts` 使 `maxWidgetLines: 0` 在重绘时隐藏面板，默认仍为 12；`todo-overlay.ts` 在宿主派发鼠标事件时只消费标题行的无修饰左键点击，独立于折叠快捷键。隐藏最后的完成项会调用 `update()` 注销面板；`index.ts` 的非 RPC 上游 `agent_start` 按 `sid(ctx)` 限定为前台会话，RPC 路径已经按会话查找自己的 overlay。私有字段、快照替换点、注册方法和命令委派仍兼容。无需复制引擎、修改门面或移植上游 UI 测试。
 
+## 本次 lean-only 审查：作者同步 2.16.0
+
+- `sources.json` 作者 `b9b799537282eb7c37d4bae28c47232cd6e49936` → `b023d75b8f7f63af5d35952241ed72778846fdcb`。两版 397 行 `index.ts` 一致；没有新增工具、参数、默认值、RPC 逻辑或显示装饰器。`package.json` 将作者包装、todo 和 i18n 从 2.15.0 更新到 2.16.0，开发用 Pi 从 0.84.3 更新到 1.7.0；本仓已固定两个引擎依赖，不复制作者元数据、锁文件或 README 测量。
+- 不复用既有 `withHostPlan`（它在等待上游结果后读上下文，并追加模型可见文本而非覆盖层数据）、bare-id 推断、额外逐步指令或作者装饰器。保留本仓独立的 RPC overlay、stale guards、等待 `/todos`、先行上游参数归一化和 schema 拷贝。没有本地行为改动，不移植测试。
+- 未提供引擎 before/after 或新 CHANGELOG；稳定版 gitHead 仍为 `a410e921cdfb883cea421aad5ebc480a5a06b763`，不采用或声称审查远端 `7c669d0837cd08497dc34c53a7a17fdfa1a949ee`。
+
 ## 升级步骤
 
 1. `npm view @juicesharp/rpiv-todo version` 确认目标稳定版本，对比 manifest 中当前固定版本/revision 与目标源码（`tool/types.ts`、`todo.ts`、`todo-overlay.ts`、`index.ts`、`state/*`）及 `CHANGELOG.md`。

@@ -4,7 +4,7 @@ Keep this file in English.
 
 ## Upstream Baseline and Packaging
 
-- **Original repository facade** — `@gfgghgftgffg/pi-goal-x-lean` depends on exact `pi-goal-x@0.35.4`; it does not copy the engine. There is no external lean-author repository for this package.
+- **Original repository facade** — `@gfgghgftgffg/pi-goal-x-lean` depends on exact `pi-goal-x@0.35.5`; it does not copy the engine. There is no external lean-author repository for this package.
 - **SHA-512 npm source verification** — Because published `pi-goal-x` releases carry no npm `gitHead` field, daily maintenance compares exact npm tarballs with SHA-512 integrity rather than inferring a Git commit or tag.
 - **Host & file contracts** — Local development verification targets Pi `1.7.0`, and the facade requires Pi `>=1.7.0 <2.0.0` (upstream allows `>=1.4.0 <2.0.0`). Helper modules (`index.ts`, `router.ts`, `integration.ts`, `delegation.ts` — notably `router.ts`) are declared published sources and must remain synchronized across `maintenance/manifest.json` (`sourceFiles`), `package.json` (`files`), and the npm archive validator.
 
@@ -52,6 +52,13 @@ python3 scripts/measure-goal-provider.py  # requires tiktoken==0.12.0
 `tests/fixtures/provider-baseline.json` stores the pre-router lean baseline tokenized with `tiktoken==0.12.0` (`gpt-4o`) against canonicalized loopback request bodies.
 
 ## Upstream Review History
+
+### 0.35.4 → 0.35.5
+
+- Compared the SHA-512-recorded npm publications in `sources.json`; no bundled changelog. The manifest adds `docs/host-rpc.md` to the archive; the Pi entrypoint, peer ranges and Node floor are unchanged. `goal.ts` retains the installer order, `_goalCore` and child filter-only return. No model tool, field or invocation-default migration: the seven-tool task-dependent profile and `get_goal` compact default and paging remain in `goal-tool-names.ts` and `goal-core-tools.ts`. The lean scheduler and native result/notification coupling remains a joint validation gate.
+- `goal-events.ts` attaches the upstream v1 RPC listener when a session starts and removes it at teardown; `goal-rpc-bootstrap.ts` lazily imports the implementation on request. `goal-rpc.ts` checks the current owner session ID before returning a dashboard-model snapshot, reading settings, or running an action. Bus replies have `v`, `requestId`, `ok` and `data` or `error`; successful actions return `data.snapshot` inside `{ ok: true, snapshot }`. This is not terminal rendering, model `content[].text`, or `get_goal`'s separate `details.goal` and success-only `details.page`.
+- Command actions use the existing command invoker; settings mutations reuse `changeGoalSetting` in `goal-settings-menu.ts` (including active tool profile changes), and task completion uses the extracted `progressSpec` checks and goal service rather than dispatching a model tool. This is a trusted in-process API, not an authenticated transport; session matching is a routing check, and confirmation of actions belongs to the embedding host. No new local RPC wrapper, export, sync path, or fork change.
+- `goal-request-trace.ts` compares tool, system and settled message-prefix fingerprints between observed requests keyed by session and model, ignoring provider cache markers. `goal-events.ts` observes the payload after the existing cache transform; the trace itself does not rewrite requests or record bodies to disk. Upstream verbose status can distinguish prefix edits from provider-side cache churn without claiming a cause for every miss. No facade source change or imported upstream tests.
 
 ### 0.35.2 → 0.35.4
 

@@ -4,6 +4,12 @@ Base: ca834d7a55332bec791505df6506e25ba7bc3109
 Release after verified merge: @gfgghgftgffg/rpiv-todo-lean@0.1.19
 Release after verified merge: @gfgghgftgffg/pi-subagents-lean@0.1.28
 Release after verified merge: @gfgghgftgffg/pi-goal-x-lean@0.1.10
+Release after verified merge: @gfgghgftgffg/amox-high-level@0.1.5
+
+<!-- amox-release-summary:@gfgghgftgffg/amox-high-level@0.1.5:start -->
+- Show a four-line Bongo Cat animation above the Pi editor while a high-level summary is generated.
+- The animation is on by default and can be turned off in `/hl-settings`. Pi sessions using pi-starline hide both the animation and its setting.
+<!-- amox-release-summary:@gfgghgftgffg/amox-high-level@0.1.5:end -->
 
 <!-- amox-release-summary:@gfgghgftgffg/rpiv-todo-lean@0.1.19:start -->
 - Embedded Pi hosts can now read Goal dashboard snapshots and settings or request controls through the upstream in-process event bus, without mounting the terminal widget. This adds no model tools.

@@ -95,6 +95,7 @@ node scripts/install-extension.mjs pi-goal-x-lean
 - **服务异常自动暂停** — 遇到不可重试的模型服务错误或耗尽网络重试上限时，目标会自动持久暂停；排障后通过 `/goal-resume [文本]` 继续。
 - **验证命令** — [上游验证命令](https://github.com/tmonk/pi-goal-x/blob/main/docs/advanced-usage.md#verify-command) 针对当前项目目录获得信任后，会在该目录中先于独立审核执行。确认草稿或修订、使用直接创建命令前，请检查验证命令。无界面时上游可能自动确认草稿；设置 `PI_GOAL_AUTO_CONFIRM=0` 可禁用自动确认。批准记录 `pi-goal-x-trusted-verify.json` 位于 Pi agent 目录。门面不会同步批准记录，也不会替你启用同步；除非你有意共享这些信任决定，否则请勿将此文件加入自定义同步路径。
 - **续跑与缓存诊断** — 上游可在多次空闲轮次后暂停，详见[执行限制](https://github.com/tmonk/pi-goal-x/blob/main/docs/advanced-usage.md#stopping-a-goal-that-has-gone-quiet)。仅查看状态时直接调用 `get_goal`，避免将 `goal` 路由计为一次工具调用。用量数据充足时，`/goal-status verbose` 会显示[提示词缓存诊断](https://github.com/tmonk/pi-goal-x/blob/main/docs/prompt-caching.md#seeing-the-real-hit-rate)。
+- **Claude Bridge** — 在 `claude-bridge` 上，活跃目标的模型提示词不再包含实时用量和空闲倒计时，并保留目标备注以维持连续请求的前缀稳定。压缩上下文后，备注可能包含任务证据和审核结论的摘录。备注会随 Pi 会话保存，也可能随整份会话同步。
 - **嵌入式面板** — 上游 [宿主 RPC](https://github.com/tmonk/pi-goal-x/blob/main/docs/host-rpc.md) 通过 Pi 进程内事件总线为受信任的宿主提供面板快照、设置和控制操作；它不是模型工具或远程接口。传输层本身不弹确认框，宿主发送写入操作前应先征得用户确认。
 - **目标里程碑与 `todo` 独立** — Goal 任务是写入目标记录的持久化里程碑，与当前会话的 `todo` 清单互不同步。
 - **Subagents 追踪范围** — 后台等待门禁仅追踪目标处于活跃状态时经由 `subagent`、`Agent` 或 `SubagentWorkflow` 发起的任务；请勿在同一批工具调用中混用结果读取与 Agent `resume`。等待门禁作用于整个父会话，不设自动超时或恢复调度，重载后不重建；CLI workflow、mention、外部 RPC 以及目标激活前已启动的任务不在追踪范围内。

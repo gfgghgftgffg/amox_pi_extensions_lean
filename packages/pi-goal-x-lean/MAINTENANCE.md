@@ -4,7 +4,7 @@ Keep this file in English.
 
 ## Upstream Baseline and Packaging
 
-- **Original repository facade** — `@gfgghgftgffg/pi-goal-x-lean` depends on exact `pi-goal-x@0.35.5`; it does not copy the engine. There is no external lean-author repository for this package.
+- **Original repository facade** — `@gfgghgftgffg/pi-goal-x-lean` depends on exact `pi-goal-x@0.35.6`; it does not copy the engine. There is no external lean-author repository for this package.
 - **SHA-512 npm source verification** — Because published `pi-goal-x` releases carry no npm `gitHead` field, daily maintenance compares exact npm tarballs with SHA-512 integrity rather than inferring a Git commit or tag.
 - **Host & file contracts** — Local development verification targets Pi `1.7.0`, and the facade requires Pi `>=1.7.0 <2.0.0` (upstream allows `>=1.4.0 <2.0.0`). Helper modules (`index.ts`, `router.ts`, `integration.ts`, `delegation.ts` — notably `router.ts`) are declared published sources and must remain synchronized across `maintenance/manifest.json` (`sourceFiles`), `package.json` (`files`), and the npm archive validator.
 
@@ -52,6 +52,12 @@ python3 scripts/measure-goal-provider.py  # requires tiktoken==0.12.0
 `tests/fixtures/provider-baseline.json` stores the pre-router lean baseline tokenized with `tiktoken==0.12.0` (`gpt-4o`) against canonicalized loopback request bodies.
 
 ## Upstream Review History
+
+### 0.35.5 → 0.35.6 — owner approved
+
+- Compared exact SHA-512-recorded npm publications in `sources.json`; no bundled changelog. The Pi entrypoint, peers, Node floor, `_goalCore`, child context filter, seven-tool profile, and `get_goal` compact/paged result contract remain compatible. No facade code or tests changed.
+- `goal-context-parts.ts` selects the exact `claude-bridge` provider ID for active goals. `prompts/goal-prompts.ts` and `goal-scheduler-state.ts` omit live usage and idle pacing but keep standing scheduling text and finite run counts. `goal-live-retention.ts` suppresses the request-only policy recency footer for replayed state. The active path retains goal notes with task snapshots, writing `[GOAL NOTES: none]` when the notes clear. This changes prompt construction, not scheduling or the tool response.
+- **Retention and sync:** `goal-compaction.ts` can include completed-task evidence and unresolved auditor excerpts in a note that was request-only in 0.35.5. In 0.35.6, `goal-events.ts` and `goal-live-persist.ts` save the replayed counters text in existing `pi-goal-live-tails` custom session entries. `packages/amox-pi-sync/core.ts` manages whole session files by default, so configured session sync can copy these excerpts even if the goal pool itself is not selected. The owner accepted the retention and sync implications on 2026-12-04.
 
 ### 0.35.4 → 0.35.5
 

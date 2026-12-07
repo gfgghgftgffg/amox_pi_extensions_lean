@@ -1,0 +1,203 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+
+export const FREEHAND_MODES = ["on", "ask", "off"] as const;
+export type FreehandMode = (typeof FREEHAND_MODES)[number];
+export type FreehandCadence = "perToolTurn" | "threshold";
+
+export interface FreehandRule {
+  match: string;
+  mode: FreehandMode;
+  cadence?: FreehandCadence;
+  thresholdTokens?: number;
+}
+
+export interface FreehandConfig {
+  defaultMode: FreehandMode;
+  cadence: FreehandCadence;
+  thresholdTokens: number;
+  showPill: boolean;
+  rules: FreehandRule[];
+  exclude: string[];
+}
+
+export interface FreehandModel {
+  provider: string;
+  id: string;
+}
+
+export interface FreehandEffectiveConfig {
+  modelKey: string | undefined;
+  mode: FreehandMode;
+  reason: string;
+  source: "excluded" | "temporary" | "exact" | "glob" | "default";
+  cadence: FreehandCadence;
+  thresholdTokens: number;
+}
+
+export function freehandConfigPath(agentDir = process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent")): string {
+  return join(agentDir, "freehand.json");
+}
+
+export function defaultFreehandConfig(): FreehandConfig {
+  return { defaultMode: "off", cadence: "perToolTurn", thresholdTokens: 12_000, showPill: true, rules: [], exclude: [] };
+}
+
+function record(value: unknown, name: string): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${name} must be an object`);
+  return value as Record<string, unknown>;
+}
+
+function mode(value: unknown, name: string): FreehandMode {
+  if (value === "on" || value === "ask" || value === "off") return value;
+  throw new Error(`${name} must be on, ask, or off`);
+}
+
+function cadence(value: unknown, name: string): FreehandCadence {
+  if (value === "perToolTurn" || value === "threshold") return value;
+  throw new Error(`${name} must be perToolTurn or threshold`);
+}
+
+function threshold(value: unknown, name: string): number {
+  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return value;
+  throw new Error(`${name} must be a positive integer`);
+}
+
+function pattern(value: unknown, name: string): string {
+  if (typeof value === "string" && value.trim() && !/[\p{Cc}\p{Cs}]/u.test(value)) return value;
+  throw new Error(`${name} must be a non-empty model pattern without control characters`);
+}
+
+export function parseFreehandConfig(value: unknown): FreehandConfig {
+  const config = record(value, "Freehand config");
+  const defaults = defaultFreehandConfig();
+  const { defaultMode, cadence: when, thresholdTokens, showPill, rules, exclude } = config;
+  if (rules !== undefined && !Array.isArray(rules)) throw new Error("rules must be an array");
+  if (exclude !== undefined && !Array.isArray(exclude)) throw new Error("exclude must be an array");
+  if (showPill !== undefined && typeof showPill !== "boolean") throw new Error("showPill must be a boolean");
+  return {
+    defaultMode: defaultMode === undefined ? defaults.defaultMode : mode(defaultMode, "defaultMode"),
+    cadence: when === undefined ? defaults.cadence : cadence(when, "cadence"),
+    thresholdTokens: thresholdTokens === undefined ? defaults.thresholdTokens : threshold(thresholdTokens, "thresholdTokens"),
+    showPill: showPill ?? defaults.showPill,
+    rules: (rules ?? []).map((value, index) => {
+      const name = `rules[${index}]`;
+      const rule = record(value, name);
+      return {
+        match: pattern(rule.match, `${name}.match`),
+        mode: mode(rule.mode, `${name}.mode`),
+        ...(rule.cadence === undefined ? {} : { cadence: cadence(rule.cadence, `${name}.cadence`) }),
+        ...(rule.thresholdTokens === undefined ? {} : { thresholdTokens: threshold(rule.thresholdTokens, `${name}.thresholdTokens`) }),
+      };
+    }),
+    exclude: (exclude ?? []).map((value, index) => pattern(value, `exclude[${index}]`)),
+  };
+}
+
+export function loadFreehandConfig(path = freehandConfigPath()): FreehandConfig {
+  try {
+    return parseFreehandConfig(JSON.parse(readFileSync(path, "utf8")));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return defaultFreehandConfig();
+    throw new Error(`Cannot load Freehand config at ${path}: ${String(error)}`, { cause: error });
+  }
+}
+
+export function saveFreehandConfig(config: FreehandConfig, path = freehandConfigPath()): void {
+  const content = `${JSON.stringify(parseFreehandConfig(config), null, 2)}\n`;
+  const tempPath = `${path}.${randomUUID()}.tmp`;
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(tempPath, content, { flag: "wx", mode: 0o600 });
+    renameSync(tempPath, path);
+  } catch (error) {
+    rmSync(tempPath, { force: true });
+    throw new Error(`Cannot save Freehand config at ${path}: ${String(error)}`, { cause: error });
+  }
+}
+
+export function freehandModelKey(model: FreehandModel | undefined): string | undefined {
+  return model ? `${model.provider}/${model.id}` : undefined;
+}
+
+export function isFreehandGlob(match: string): boolean {
+  return match.includes("*") || match.includes("?");
+}
+
+/** Match the entire, case-sensitive provider/model ID. Only * and ? are special. */
+export function matchesFreehandModel(match: string, modelKey: string): boolean {
+  if (!isFreehandGlob(match)) return match === modelKey;
+  const pattern = [...match];
+  const key = [...modelKey];
+  let i = 0;
+  let j = 0;
+  let star = -1;
+  let starEnd = 0;
+  while (i < key.length) {
+    if (pattern[j] === "*") {
+      star = j++;
+      starEnd = i;
+    } else if (pattern[j] === "?" || pattern[j] === key[i]) {
+      i++;
+      j++;
+    } else if (star !== -1) {
+      j = star + 1;
+      i = ++starEnd;
+    } else {
+      return false;
+    }
+  }
+  while (pattern[j] === "*") j++;
+  return j === pattern.length;
+}
+
+export function resolveFreehandConfig(
+  config: FreehandConfig,
+  modelKey: string | undefined,
+  temporaryMode?: FreehandMode,
+): FreehandEffectiveConfig {
+  const base = { modelKey, cadence: config.cadence, thresholdTokens: config.thresholdTokens };
+  if (modelKey) {
+    const exclusion = config.exclude.find((match) => matchesFreehandModel(match, modelKey));
+    if (exclusion) return { ...base, mode: "off", source: "excluded", reason: `Excluded by ${exclusion}` };
+
+    const exact = config.rules.find((rule) => !isFreehandGlob(rule.match) && rule.match === modelKey);
+    const rule = exact ?? config.rules.find((rule) => matchesFreehandModel(rule.match, modelKey));
+    const schedule = {
+      ...base,
+      cadence: rule?.cadence ?? base.cadence,
+      thresholdTokens: rule?.thresholdTokens ?? base.thresholdTokens,
+    };
+    if (temporaryMode !== undefined) {
+      return { ...schedule, mode: temporaryMode, source: "temporary", reason: "Temporary choice for the selected model" };
+    }
+    if (rule) {
+      const source = exact ? "exact" : "glob";
+      return { ...schedule, mode: rule.mode, source, reason: `Matched ${source} rule ${rule.match}` };
+    }
+  }
+  return { ...base, mode: config.defaultMode, source: "default", reason: "Default mode" };
+}
+
+export function createFreehandModelChoice() {
+  let modelKey: string | undefined;
+  let temporaryMode: FreehandMode | undefined;
+  return {
+    select(model: FreehandModel | undefined) {
+      const next = freehandModelKey(model);
+      if (modelKey !== next) temporaryMode = undefined;
+      modelKey = next;
+    },
+    setTemporary(mode: FreehandMode) {
+      if (modelKey) temporaryMode = mode;
+    },
+    restore() {
+      temporaryMode = undefined;
+    },
+    resolve(config: FreehandConfig) {
+      return resolveFreehandConfig(config, modelKey, temporaryMode);
+    },
+  };
+}

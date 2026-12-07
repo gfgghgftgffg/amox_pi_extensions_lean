@@ -7,6 +7,7 @@ import type {
   SessionBoundaryDraft,
   SessionEntry,
 } from "@earendil-works/pi-coding-agent";
+import type { MemoryRow } from "./memory-model.ts";
 
 export interface HostPolicy {
   modelKey?: string;
@@ -14,6 +15,7 @@ export interface HostPolicy {
   cadence: "perToolTurn" | "threshold" | "either";
   toolTurnInterval: number;
   thresholdTokens: number;
+  targetTokens?: number;
 }
 
 export interface HostSnapshot {
@@ -30,8 +32,8 @@ export interface HostProposal {
 }
 
 export interface HostMemory {
-  publish(snapshot: HostSnapshot): { path: string; protocol: string };
-  collect(snapshot: HostSnapshot): HostProposal | undefined;
+  publish(snapshot: HostSnapshot): { path: string; protocol: string; scope: string; rows: readonly MemoryRow[]; hasOpenProposal: boolean };
+  collect(snapshot: HostSnapshot, response?: { line: string; editableIds: ReadonlySet<string> }): HostProposal | undefined;
   stage(proposal: HostProposal, snapshot: HostSnapshot): readonly SessionBoundaryDraft[];
   armRecovery(snapshot: HostSnapshot): Promise<boolean>;
   rejectOverflowedRecovery(snapshot: HostSnapshot): void;

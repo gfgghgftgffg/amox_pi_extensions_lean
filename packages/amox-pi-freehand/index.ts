@@ -68,9 +68,9 @@ export default function freehand(pi: ExtensionAPI): void {
     requireReview: policy(snapshot.ctx).mode !== "on",
   });
 
-  function synchronize(snapshot: HostSnapshot): MemoryView {
+  function synchronize(snapshot: HostSnapshot, response?: { line: string; editableIds: ReadonlySet<string> }): MemoryView {
     const start = Date.now();
-    const next = memory.sync(snapshot.ctx.sessionManager, memoryOptions(snapshot));
+    const next = memory.sync(snapshot.ctx.sessionManager, memoryOptions(snapshot), response);
     const notices = new Set(next.notices);
     for (const notice of notices) if (!notified.has(notice)) snapshot.ctx.ui.notify(notice, "warning");
     notified = notices;
@@ -131,10 +131,10 @@ export default function freehand(pi: ExtensionAPI): void {
     memory: {
       publish(snapshot) {
         const view = synchronize(snapshot);
-        return { path: view.transcriptPath, protocol: memoryPrompt(view) };
+        return { path: view.transcriptPath, protocol: memoryPrompt(view), scope: view.scope, rows: view.rows, hasOpenProposal: !!(view.approved || view.pending) };
       },
-      collect(snapshot) {
-        const view = synchronize(snapshot);
+      collect(snapshot, response) {
+        const view = synchronize(snapshot, response);
         if (view.approved) return { id: view.approved.id, needsReview: false, recovering: view.recovering === view.approved.id };
         if (view.pending) return { id: view.pending.id, needsReview: view.pendingRequiresReview || policy(snapshot.ctx).mode === "ask" };
       },

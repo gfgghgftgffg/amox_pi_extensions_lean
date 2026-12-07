@@ -28,6 +28,7 @@ function fixture(t) {
         return typeof selected === "number" ? options[selected] : selected;
       },
       editor: async (title, prefill) => { dialogs.push({ title, prefill }); return edits.shift(); },
+      input: async (title, prefill) => { dialogs.push({ title, prefill }); return edits.shift(); },
       notify: (...args) => notices.push(args),
       setStatus: (...args) => statuses.push(args),
     },
@@ -124,6 +125,24 @@ const items = [
   { id: "c", label: "bash", originalText: "Original third" },
 ];
 const keep = items.map(({ id }) => ({ id, action: "keep" }));
+
+test("target settings save, validate, display, and clear through the native menu", async (t) => {
+  const f = fixture(t);
+  f.host.updateConfig(parseFreehandConfig({ cadence: "threshold", thresholdTokens: 200 }));
+  async function set(value) {
+    f.choices.push("Defaults and pill visibility", 4);
+    f.edits.push(value);
+    await f.ui.command("", f.ctx);
+  }
+  await set("200");
+  assert.match(f.notices.at(-1)[0], /must be less than thresholdTokens/);
+  assert.equal(f.host.getState().effective.targetTokens, undefined);
+  await set("125");
+  await f.ui.command("status", f.ctx);
+  assert.match(f.notices.at(-1)[0], /Target: below 125 estimated input tokens/);
+  await set("");
+  assert.equal(f.host.getState().effective.targetTokens, undefined);
+});
 
 test("approval applies per-item keep, drop and edited replacement only on submit", async (t) => {
   const f = fixture(t);

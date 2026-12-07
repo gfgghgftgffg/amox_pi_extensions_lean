@@ -46,7 +46,9 @@ function withSession(title, fn, options = {}) {
         modelsPath: join(isolated.agentDir, "models.json"), refreshOnCreate: false, allowModelNetwork: false,
       });
       await modelRuntime.setRuntimeApiKey("openai", "isolated-test-key");
-      const model = modelRuntime.getModel("openai", options.model ?? primary);
+      const faux = options.faux ? ai.fauxProvider({ provider: "freehand-faux", models: [{ id: primary }], tokensPerSecond: 0 }) : undefined;
+      if (faux) modelRuntime.registerNativeProvider(faux.provider);
+      const model = faux?.getModel() ?? modelRuntime.getModel("openai", options.model ?? primary);
       assert.ok(model);
       const resourceLoader = new host.DefaultResourceLoader({
         cwd: isolated.cwd, agentDir: isolated.agentDir, settingsManager, noExtensions: true,
@@ -57,6 +59,7 @@ function withSession(title, fn, options = {}) {
           api.on("before_agent_start", event => {
             event.systemPromptOptions.sections.other = "Extension section marker";
             event.systemPromptOptions.promptGuidelines.push("Extension rule marker");
+            if (options.forcePrompt) return { systemPrompt: "Exact prompt from another extension" };
           });
           api.on("context", event => ({ messages: event.messages.filter(message => message.customType !== "goal-child-sentinel") }));
           api.on("turn_end", event => event.toolResults.length && ({ entries: [...event.entries, {
@@ -97,11 +100,18 @@ function withSession(title, fn, options = {}) {
           cwd: isolated.cwd, agentDir: isolated.agentDir, model, modelRuntime, settingsManager,
           resourceLoader, sessionManager, sessionStartEvent: { type: "session_start", reason },
         }));
-        session.agent.streamFunction = streamFunction;
+        if (!faux) session.agent.streamFunction = streamFunction;
         await session.bindExtensions({ mode: options.mode ?? "print", uiContext, onError: error => notices.push(error.error) });
         return session;
       }
-      modelRuntime.streamSimple = streamFunction;
+      if (faux) {
+        faux.setResponses(Array.from({ length: 12 }, () => (context, _options, _state, model) => {
+          const request = { model, messages: structuredClone(context.messages) };
+          requests.push(request);
+          const result = respond(request, requests.length);
+          return ai.fauxAssistantMessage(result.calls ?? result.text ?? "", result.error ? { stopReason: "error", errorMessage: result.error } : undefined);
+        }));
+      } else modelRuntime.streamSimple = streamFunction;
       await openSession(options.persistent ? host.SessionManager.create(isolated.cwd, isolated.sessionDir) : host.SessionManager.inMemory(isolated.cwd));
       await fn({ session, modelRuntime, requests, notices, isolated, pi,
         script(fn) { respond = fn; }, review(fn) { reviewChoice = fn; },
@@ -226,6 +236,106 @@ withSession("when both reviews are due the full review wins and resets the tool 
   assert.doesNotMatch(prompts[full], /what changed over the last tool round/);
   assert.match(prompts[full + 1], /what changed over the last tool round/);
 }, { config: { cadence: "either", thresholdTokens: 10, toolTurnInterval: 1 } });
+
+const targetPrompt = request => ai.getCurrentSystemPrompt(request.messages);
+const targetConfig = { cadence: "either", thresholdTokens: 5000, targetTokens: 3300, toolTurnInterval: 1 };
+const largeEvidence = "obsolete log output ".repeat(1050);
+const bigToolRound = () => ({ calls: [bash("research", "yes 'obsolete log output' | head -1050")] });
+
+function targetedProposal(request, op, text) {
+  const prompt = targetPrompt(request);
+  assert.match(prompt, /<freehand-target-review>/);
+  const scope = prompt.match(/^Scope: (.+)$/m)?.[1];
+  const rows = JSON.parse(prompt.match(/^Editable entries: (.+)$/m)[1]);
+  const row = rows.find(row => row.role === "toolResult" && row.preview?.includes("obsolete log output"));
+  assert.ok(row, JSON.stringify(rows));
+  return JSON.stringify({ type: "proposal", id: "target-summary", scope,
+    edits: [{ id: row.id, rev: row.rev, op, text }] });
+}
+
+withSession("Pi 1.8 faux provider sees one dedicated review when both cadences are due, then resumes below target", async ({ session, requests, script, notices }) => {
+  script((request, n) => {
+    if (n === 1) return bigToolRound();
+    if (n === 2) return { text: targetedProposal(request, "summary", "Decision: keep sample ID 31 and finish the analysis.") };
+    return { text: "Task complete" };
+  });
+  await session.prompt("Analyze sample ID 31 and finish the task");
+  assert.equal(requests.length, 3, notices.join("\n"));
+  const [, review, resumed] = requests;
+  assert.equal(review.model.provider, "freehand-faux");
+  assert.equal(review.model.id, primary);
+  assert.match(targetPrompt(review), /5000-token threshold.*strictly below 3300 estimated tokens/);
+  assert.match(targetPrompt(review), /write a compact overview yourself/);
+  assert.doesNotMatch(targetPrompt(review), /what changed over the last tool round/);
+  assert.doesNotMatch(targetPrompt(resumed), /freehand-target-review|what changed over the last tool round/);
+  assert.match(JSON.stringify(resumed.messages), /Analyze sample ID 31 and finish the task/);
+  assert.match(JSON.stringify(resumed.messages), /Decision: keep sample ID 31 and finish the analysis/);
+  assert.doesNotMatch(JSON.stringify(resumed.messages), /target-summary/);
+  assert.ok(resumed.messages.reduce((sum, message) => sum + host.estimateTokens(message), 0) < targetConfig.targetTokens);
+  assert.ok(ai.getCurrentTools(resumed.messages).some(tool => tool.name === "bash"));
+  assert.match(targetPrompt(resumed), /Extension section marker/);
+  const branch = session.sessionManager.getBranch();
+  assert.ok(branch.some(entry => entry.type === "context_edit" && entry.replacement?.content?.[0]?.text?.startsWith("Decision:")));
+  assert.ok(branch.some(entry => entry.message?.role === "toolResult" && entry.message.content[0].text.includes("obsolete log output")));
+  assert.ok(branch.some(entry => entry.customType === "other-extension"));
+  assert.ok(!branch.some(entry => entry.type === "compaction"));
+}, { faux: true, config: targetConfig });
+
+for (const scenario of [
+  { name: "no progress", notice: /No effective reduction/, text: () => "KEEP" },
+  { name: "insufficient reduction", notice: /target is still unmet/, text: r => targetedProposal(r, "replace", largeEvidence.slice(0, 16000)), edited: true },
+  { name: "fixed input", notice: /Fixed input alone/, text: () => "KEEP", targetTokens: 100 },
+  { name: "declined approval", notice: /proposal was not approved/, text: r => targetedProposal(r, "replace", "short evidence"), ask: true },
+]) {
+  withSession("Pi faux provider stops after one targeted review for " + scenario.name, async ({ session, requests, notices, script }) => {
+    script((request, n) => n === 1 ? bigToolRound() : { text: scenario.text(request) });
+    await session.prompt("Finish the task after using the logs");
+    assert.equal(requests.length, 2, notices.join("\n"));
+    assert.match(targetPrompt(requests[1]), /freehand-target-review/);
+    assert.match(notices.join("\n"), scenario.notice);
+    assert.doesNotMatch(notices.join("\n"), /target met/i);
+    const branch = session.sessionManager.getBranch();
+    assert.equal(branch.some(entry => entry.type === "context_edit" && entry.replacement !== null), !!scenario.edited);
+    assert.ok(!branch.some(entry => entry.type === "compaction"));
+    if (scenario.ask) {
+      const header = JSON.parse(readFileSync(transcriptPath(requests[1]), "utf8").split("\n")[0]);
+      assert.equal(header.pending, "target-summary");
+    }
+  }, { faux: true, mode: scenario.ask ? "tui" : "print", config: { ...targetConfig,
+    ...(scenario.ask ? { defaultMode: "ask" } : {}), ...(scenario.targetTokens ? { targetTokens: scenario.targetTokens } : {}),
+  } });
+}
+
+withSession("Pi faux provider resumes only after ask approval and uses the approved text", async ({ session, requests, script, review }) => {
+  const choices = [0, "Shorten with editable replacement", "Apply review choices"];
+  review((_title, options) => {
+    const choice = choices.shift();
+    return typeof choice === "number" ? options[choice] : choice;
+  });
+  script((request, n) => n === 1 ? bigToolRound() : n === 2
+    ? { text: targetedProposal(request, "replace", "Approved evidence") }
+    : { text: "Done" });
+  await session.prompt("Finish the task with the retained evidence");
+  assert.equal(choices.length, 0);
+  assert.equal(requests.length, 3);
+  assert.match(JSON.stringify(requests[2].messages), /Approved evidence/);
+}, { faux: true, mode: "tui", config: { ...targetConfig, defaultMode: "ask" } });
+
+withSession("targeted maintenance blocks task tools and does not request another response", async ({ session, isolated, requests, script, notices }) => {
+  const marker = join(isolated.cwd, "unexpected-tool-execution");
+  script((_request, n) => n === 1 ? bigToolRound() : { calls: [bash("unexpected", "touch unexpected-tool-execution")] });
+  await session.prompt("Finish the task");
+  assert.equal(requests.length, 2, notices.join("\n"));
+  assert.equal(existsSync(marker), false);
+  assert.match(notices.join("\n"), /did not finish a text-only Freehand proposal/);
+}, { faux: true, config: targetConfig });
+
+withSession("a forced system prompt takes precedence over targeted review", async ({ session, requests, script }) => {
+  script((_request, n) => n === 1 ? bigToolRound() : { text: "Task complete" });
+  await session.prompt("Finish the task");
+  assert.equal(requests.length, 2);
+  assert.equal(targetPrompt(requests[1]), "Exact prompt from another extension");
+}, { faux: true, forcePrompt: true, config: targetConfig });
 
 withSession("selects from ctx.model and leaves accepted history in Pi", async ({ session, script, requests, modelRuntime }) => {
   script((_req, n) => ({ text: n === 1 ? retained : "Done" }));

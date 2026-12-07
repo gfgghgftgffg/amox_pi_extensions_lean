@@ -31,11 +31,17 @@ Open `/freehand` for the current model's settings. Try `/freehand ask` to review
 | `on` | Apply valid edits automatically at a completed turn boundary. |
 
 - **Every N tool rounds** (`perToolTurn`, default) asks what recent work made obsolete. Set `toolTurnInterval` to a positive integer globally or in a model rule. The default is 1. Parallel tools in one turn count once.
-- **达到阈值后完整梳理** (`threshold`) prompts the model to review the full transcript when Pi reports context usage at or above the threshold, which defaults to 12,000 tokens. The prompt can trigger again after usage drops below the threshold.
+- **Threshold review** (`threshold`) triggers when Pi reports context usage at or above `thresholdTokens`, which defaults to 12,000. It can trigger again after Pi reports usage below the threshold. If `targetTokens` is unset, the full-transcript reminder rides on the next regular request.
 
-With `cadence: "either"`, both triggers apply. A full transcript review takes priority and restarts the interval. Both reminders ride on the next regular model request.
+With `cadence: "either"`, threshold review takes priority when both are due and restarts the tool-round interval.
 
-Freehand has no billing feature. It uses the current Pi model and credentials, and model requests including `/freehand-tidy` can incur ordinary provider charges.
+### Targeted review
+
+Set `targetTokens` to dedicate one request to context maintenance at the same threshold crossing. For example, `thresholdTokens: 12000` and `targetTokens: 8000` start a review at 12,000 and require the estimated next input to be **strictly below** 8,000. The current model returns one Freehand proposal using the listed entry IDs and revisions. It can shorten individual entries or write a compact summary in one entry and drop redundant entries. The proposal follows the usual validation and approval rules. Freehand keeps the current user request, protected entries and original history.
+
+Freehand estimates the next input after approved edits using Pi’s text and image heuristics. It includes the visible system prompt, tool declarations and queued messages available at the boundary. The provider’s tokenizer, request framing and later extension changes can produce a different count. The maintenance request itself can incur provider charges or overflow the model window. Freehand uses context edits and cancels Pi’s automatic compaction while active.
+
+If fixed input already reaches the target, review is declined, or the proposal falls short, Freehand reports why and stops the interrupted task. Approved edits remain in effect even if the estimate is still too high. Resolve any pending proposal with `/freehand review`, then retry or adjust the settings. An existing proposal, an armed recovery, an explicit tidy request, or a forced system prompt can take precedence over targeted review. Per-tool reminders still ride on a regular request.
 
 ## Per-model settings
 
@@ -44,18 +50,19 @@ Freehand stores settings in `~/.pi/agent/freehand.json`, or in `$PI_CODING_AGENT
 ```json
 {
   "defaultMode": "off",
-  "cadence": "perToolTurn",
+  "cadence": "either",
   "thresholdTokens": 12000,
+  "targetTokens": 8000,
   "showPill": true,
   "rules": [
-    { "match": "example/large-model", "mode": "ask", "cadence": "threshold", "thresholdTokens": 24000 },
+    { "match": "example/large-model", "mode": "ask", "cadence": "threshold", "thresholdTokens": 24000, "targetTokens": 16000 },
     { "match": "example/*", "mode": "on" }
   ],
   "exclude": ["example/legacy-*"]
 }
 ```
 
-Rules and exclusions match the selected model's full, case-sensitive `provider/model-id`. In globs, `*` matches zero or more characters and `?` matches one. A matching exclusion always turns Freehand off. Otherwise, the temporary choice takes precedence, followed by the first exact rule, the first matching glob rule, and the default. A matching rule can set the cadence and threshold even when the mode is temporary.
+Rules and exclusions match the selected model's full, case-sensitive `provider/model-id`. In globs, `*` matches zero or more characters and `?` matches one. A matching exclusion always turns Freehand off. Otherwise, the temporary choice takes precedence, followed by the first exact rule, the first matching glob rule, and the default. A matching rule can override the cadence, interval, threshold and target even when the mode is temporary. Omitted settings come from the defaults. The effective threshold and optional target must be positive safe integers, with `targetTokens < thresholdTokens`. For example, a rule lowering the threshold to 6,000 must also lower an inherited target of 8,000. Set the global target under **Defaults and pill visibility** in `/freehand` or the Starline FH menu. Leave it blank to clear it. Edit model targets under **Manage rules**.
 
 Switch models using Pi's model picker. Switching clears the temporary choice and resolves the newly selected model's settings. `/freehand restore` clears the temporary choice for the current model. A saved exact rule persists across model switches and Pi restarts.
 

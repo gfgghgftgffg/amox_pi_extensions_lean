@@ -66,7 +66,7 @@ function heading({ effective }: FreehandUIState): string {
 }
 
 function detailLines(ctx: ExtensionContext, state: FreehandUIState): string[] {
-  const { cadence, toolTurnInterval, thresholdTokens } = state.effective;
+  const { cadence, toolTurnInterval, thresholdTokens, targetTokens } = state.effective;
   const context = ctx.getContextUsage();
   const { lastRun } = state;
   const time = lastRun ? new Date(lastRun.timestamp).toLocaleString() : "Never";
@@ -77,6 +77,7 @@ function detailLines(ctx: ExtensionContext, state: FreehandUIState): string[] {
     `Cadence: ${CADENCE_LABELS[cadence]}`,
     ...(cadence !== "threshold" ? [`Tool turn interval: ${toolTurnInterval}`] : []),
     ...(cadence !== "perToolTurn" ? [`Threshold: ${thresholdTokens.toLocaleString()} context tokens`] : []),
+    ...(cadence !== "perToolTurn" && targetTokens !== undefined ? [`Target: below ${targetTokens.toLocaleString()} estimated input tokens`] : []),
     `Context: ${context?.tokens == null ? "Unknown" : `${context.tokens.toLocaleString()} / ${context.contextWindow.toLocaleString()} tokens`}`,
     `Pending review: ${state.pendingCount ?? 0}`,
     `Last run: ${time}${duration}`,
@@ -180,7 +181,8 @@ export function createFreehandUI(host: FreehandUIHost) {
     const interval = `Tool turn interval · ${config.toolTurnInterval}`;
     const threshold = `Threshold · ${config.thresholdTokens.toLocaleString()} tokens`;
     const showPill = `Show FH pill · ${config.showPill ? "yes" : "no"}`;
-    const selected = await ctx.ui.select("Freehand defaults", [defaultMode, cadence, interval, threshold, showPill]);
+    const target = `Target · ${config.targetTokens?.toLocaleString() ?? "unset"}`;
+    const selected = await ctx.ui.select("Freehand defaults", [defaultMode, cadence, interval, threshold, target, showPill]);
     let patch: Partial<FreehandConfig>;
     if (selected === defaultMode) {
       const mode = await pickMode(ctx, "Default mode");
@@ -199,6 +201,10 @@ export function createFreehandUI(host: FreehandUIHost) {
       const value = await ctx.ui.input("Context token threshold", String(config.thresholdTokens));
       if (value === undefined) return;
       patch = { thresholdTokens: Number(value) };
+    } else if (selected === target) {
+      const value = await ctx.ui.input("Target input tokens after threshold review (blank to unset)", config.targetTokens?.toString());
+      if (value === undefined) return;
+      patch = { targetTokens: value.trim() ? Number(value) : undefined };
     } else if (selected === showPill) {
       patch = { showPill: !config.showPill };
     } else return;

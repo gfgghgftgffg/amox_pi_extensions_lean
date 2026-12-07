@@ -1,0 +1,64 @@
+{
+  "name": "@gfgghgftgffg/amox-pi-freehand",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Model-directed context editing and review for the Pi coding agent.",
+  "license": "MIT",
+  "author": "gfgghgftgffg",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gfgghgftgffg/amox_pi_extensions_lean.git",
+    "directory": "packages/amox-pi-freehand"
+  },
+  "homepage": "https://github.com/gfgghgftgffg/amox_pi_extensions_lean/tree/main/packages/amox-pi-freehand#readme",
+  "bugs": {
+    "url": "https://github.com/gfgghgftgffg/amox_pi_extensions_lean/issues"
+  },
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "context-management"
+  ],
+  "files": [
+    "index.ts",
+    "config.ts",
+    "host-adapter.ts",
+    "host-autoresearch.ts",
+    "host-lifecycle.ts",
+    "memory-model.ts",
+    "memory.ts",
+    "ui-review.ts",
+    "ui.ts",
+    "README.md",
+    "README.zh-CN.md",
+    "MAINTENANCE.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {},
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "1.8.0",
+    "@earendil-works/pi-coding-agent": "1.8.0"
+  },
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

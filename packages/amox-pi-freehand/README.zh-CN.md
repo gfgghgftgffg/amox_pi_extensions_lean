@@ -1,0 +1,65 @@
+# Freehand for Pi
+
+[English](README.md)
+
+Freehand 让 Pi 当前选中的模型在工作过程中整理自身上下文，缩短或移除过时的历史内容。它通过 Pi 自带的 `bash` 工具提交方案，将生效的改动记录为会话上下文编辑。原始会话条目仍可查看和召回。
+
+## 安装
+
+需 Pi 1.8.0 或以上、Node.js 22.19.0 或以上，以及可用的 Pi `bash` 工具。在本仓库的本地检出中可单独安装 Freehand。
+
+```sh
+node scripts/install-extension.mjs amox-pi-freehand
+```
+
+npm 包可用后，也可执行以下命令。
+
+```sh
+pi install npm:@gfgghgftgffg/amox-pi-freehand
+```
+
+npm 安装可通过 `pi update --extensions` 升级。源码安装可先更新本地检出，再运行安装器。维护和验证方式见 [MAINTENANCE.md](MAINTENANCE.md)。
+
+运行 `/freehand` 查看当前模型设置。可先用 `/freehand ask` 试用审阅模式，再在菜单中将选择保存为该模型的精确规则。可用 `Alt+Shift+F` 打开菜单，或在安装 Starline 后点击 **FH** 状态项。[Starline](https://github.com/Andy8647/pi-starline)
+
+## 模式与整理时机
+
+| 模式 | 行为 |
+| --- | --- |
+| `off`（默认） | 当前模型禁用 Freehand，继续使用 Pi 原有的压缩机制。 |
+| `ask` | 历史整理方案需审阅才会生效。RPC、print 和 JSON 会话保留原文。 |
+| `on` | 在成功完成一轮后自动应用有效改动。 |
+
+- **每工具轮自主整理**（`perToolTurn`，默认）在含工具结果的一轮结束后提示模型按需整理过时内容。模型可以保留现有历史。
+- **达到阈值后完整梳理**（`threshold`）在 Pi 报告的上下文用量达到或超过阈值时提示模型检查完整记录。默认 12,000 token，用量降回阈值以下后可再次触发。
+
+Freehand 不提供计费功能，沿用 Pi 当前模型与凭据。包括 `/freehand-tidy` 触发的模型请求在内，服务商仍可能按正常用量收费。
+
+## 按模型设置
+
+配置保存在 `~/.pi/agent/freehand.json`。设置了 `PI_CODING_AGENT_DIR` 时，配置保存在该目录下的 `freehand.json`。默认规则和排除列表均为空，状态项默认显示。以下配置对一个模型启用审阅，对同一服务商的其他模型启用自动整理，并排除旧模型。
+
+```json
+{
+  "defaultMode": "off",
+  "cadence": "perToolTurn",
+  "thresholdTokens": 12000,
+  "showPill": true,
+  "rules": [
+    { "match": "example/large-model", "mode": "ask", "cadence": "threshold", "thresholdTokens": 24000 },
+    { "match": "example/*", "mode": "on" }
+  ],
+  "exclude": ["example/legacy-*"]
+}
+```
+
+规则和排除项匹配 Pi 当前所选模型完整的 `provider/model-id`，区分大小写。通配符 `*` 匹配零个或多个字符，`?` 匹配一个字符。排除项优先，命中即关闭。其余模式按临时选择、首条精确规则、首条匹配的通配规则、默认值依次确定。命中的规则可以覆盖整理时机与阈值，临时选择仅覆盖模式。
+
+在 Pi 的模型选择器中切换模型时，临时选择清除，按新模型重新解析设置。`/freehand restore` 清除当前模型的临时选择。菜单中保存的精确规则在切换模型或重启 Pi 后仍生效。
+
+## 审阅与兼容性
+
+- `/freehand status` 显示当前模型、生效设置及原因。`/freehand review` 打开待审阅项，可查看原文、保留原文、从后续上下文移除，或编辑并应用缩短后的替换文本。取消则保留全部原文。
+- `/freehand-tidy [focus]` 在空闲时请当前模型完整梳理记录，可附上关注点。记录较短时，Pi 的 `/compact` 可能在 Freehand 介入前返回，此时可直接运行该命令。
+- Freehand 生效时接管自动压缩。遇到上下文溢出，可切换更大上下文的模型，或显式运行一次 `/freehand-recover [focus]` 调用 Pi 原生压缩，然后重试。
+- 标记为 Pi 子代理的会话禁用 Freehand。Autoresearch 接管实验循环时优先运行，即使实验已暂停。Freehand 恢复时会重建记录。当前会话的 Pi `bash` 工具不可用时，Freehand 不启动。

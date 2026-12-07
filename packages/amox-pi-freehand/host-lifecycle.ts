@@ -215,6 +215,8 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     const messages = [system, ...tail];
     if (!targeted) return { messages };
 
+    // Capture the normal input at Freehand’s hook. Pi can still run later
+    // context and provider payload handlers before sending the request.
     const input = convertToLlm(messages);
     const { targets, manifest } = editableRows(rows, hostSnapshot(ctx), input);
     targetReview = { epoch: sessionEpoch, target, input, targets };
@@ -299,7 +301,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     entries.push(...cleanup);
     if (anchor) entries.push({ type: "custom_message", customType: "amox-freehand.resume", content: anchor, display: false });
     resuming = true;
-    ctx.ui.notify(`Freehand target met by Pi's estimate (${estimate} < ${review.target} input tokens). Resuming the task.`, "info");
+    ctx.ui.notify(`Freehand estimates ${estimate} input tokens from the context visible to its hook (${estimate} < ${review.target}). Resuming the task. Later extensions can change the request.`, "info");
     return { entries, continue: true };
   }
 

@@ -62,6 +62,12 @@ function withSession(title, fn, options = {}) {
             if (options.forcePrompt) return { systemPrompt: "Exact prompt from another extension" };
           });
           api.on("context", event => ({ messages: event.messages.filter(message => message.customType !== "goal-child-sentinel") }));
+          if (options.lateSystemText) api.on("context_with_system", event => {
+            const [head, ...rest] = event.messages;
+            if (head?.role !== "system" || !head.sections?.["amox-freehand"] || head.sections["amox-freehand-target"]) return;
+            if (!event.messages.some(message => message.role === "toolResult" && message.content[0]?.text === "Retained evidence")) return;
+            return { messages: [{ ...head, sections: { ...head.sections, goal: options.lateSystemText } }, ...rest] };
+          });
           api.on("turn_end", event => event.toolResults.length && ({ entries: [...event.entries, {
             type: "custom", customType: "other-extension", data: { ids: event.toolResultEntryIds },
           }] }));
@@ -305,6 +311,27 @@ for (const scenario of [
     ...(scenario.ask ? { defaultMode: "ask" } : {}), ...(scenario.targetTokens ? { targetTokens: scenario.targetTokens } : {}),
   } });
 }
+
+const lateSystemText = "Additional goal instructions. ".repeat(700);
+withSession("target notice scopes the estimate when a later system hook expands the resumed request", async ({ session, requests, script, notices }) => {
+  script((request, n) => n === 1 ? bigToolRound() : n === 2
+    ? { text: targetedProposal(request, "replace", "Retained evidence") }
+    : { text: "Done" });
+  await session.prompt("Finish the task");
+  assert.equal(requests.length, 3);
+  assert.doesNotMatch(targetPrompt(requests[1]), /Additional goal instructions/);
+  const resumed = requests[2].messages;
+  const [head, ...rest] = resumed;
+  assert.equal(head.sections.goal, lateSystemText);
+  const { goal, ...originalSections } = head.sections;
+  const estimatedTokens = messages => messages.reduce((sum, message) => sum + host.estimateTokens(message), 0);
+  assert.ok(estimatedTokens([{ ...head, sections: originalSections }, ...rest]) < targetConfig.targetTokens);
+  assert.ok(estimatedTokens(resumed) > targetConfig.targetTokens);
+  const status = notices.find(notice => notice.startsWith("Freehand estimates "));
+  assert.match(status, /from the context visible to its hook/);
+  assert.match(status, /Later extensions can change the request/);
+  assert.doesNotMatch(notices.join("\n"), /target met/i);
+}, { faux: true, lateSystemText, config: targetConfig });
 
 withSession("Pi faux provider resumes only after ask approval and uses the approved text", async ({ session, requests, script, review }) => {
   const choices = [0, "Shorten with editable replacement", "Apply review choices"];

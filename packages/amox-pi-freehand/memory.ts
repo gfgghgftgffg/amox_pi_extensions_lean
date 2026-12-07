@@ -1,0 +1,378 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import type { ExtensionContext, ProjectedSessionEntry, SessionBoundaryDraft, SessionEntry } from "@earendil-works/pi-coding-agent";
+import {
+  buildTargets, digest, isOriginal, isRecord, makeDrafts, parseOperation, parseProposal,
+  type MemoryOperation, type MemoryOriginal, type MemoryProposal, type MemoryRow,
+} from "./memory-model.ts";
+
+export type { MemoryOperation, MemoryOriginal, MemoryProposal, MemoryRow } from "./memory-model.ts";
+
+export type MemorySession = Pick<ExtensionContext["sessionManager"],
+  "getSessionId" | "getEntries" | "getBranch" | "buildSessionProjection">;
+
+export interface MemoryOptions {
+  /** Additional active user or control entries the host needs to keep intact. */
+  protectedIds?: readonly string[];
+}
+
+export interface MemoryStageOptions extends MemoryOptions {
+  /** Existing drafts from earlier handlers. Append the returned drafts after them. */
+  priorDrafts?: readonly SessionBoundaryDraft[];
+}
+
+export type MemoryAdjustment = { id: string } & (
+  | { op: "keep" | "drop" | "restore" }
+  | { op: "replace" | "summary"; text: string }
+);
+
+export interface MemoryReceipt {
+  id: string;
+  status: "applied" | "rejected" | "interrupted";
+  reason?: string;
+}
+
+export interface MemoryView {
+  transcriptPath: string;
+  scope: string;
+  rows: MemoryRow[];
+  pending?: MemoryProposal;
+  approved?: MemoryProposal;
+  receipts: MemoryReceipt[];
+  notices: string[];
+}
+
+const markerType = "amox-pi-freehand.memory-v1";
+const receiptLimit = 12;
+
+interface Submitted {
+  id: string;
+  count: number;
+  hash: string;
+}
+
+interface State {
+  version: 1;
+  pending?: MemoryProposal;
+  approved?: MemoryProposal;
+  submitted?: Submitted;
+  receipts: MemoryReceipt[];
+}
+
+interface Snapshot {
+  scope: string;
+  branch: SessionEntry[];
+  projected: ProjectedSessionEntry[];
+  transcriptPath: string;
+  statePath: string;
+  targets: ReturnType<typeof buildTargets>;
+}
+
+function readOptional(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+function atomicWrite(path: string, contents: string): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const temporary = join(dirname(path), `.${randomUUID()}.tmp`);
+  try {
+    writeFileSync(temporary, contents, { flag: "wx", mode: 0o600 });
+    renameSync(temporary, path);
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+}
+
+function readState(path: string): State {
+  const data = readOptional(path);
+  if (data === undefined) return { version: 1, receipts: [] };
+  try {
+    const state = JSON.parse(data) as State;
+    if (state.version !== 1 || !Array.isArray(state.receipts)) throw new Error("unsupported state format");
+    return state;
+  } catch (error) {
+    throw new Error(`Cannot read Freehand state at ${path}`, { cause: error });
+  }
+}
+
+function writeState(snapshot: Snapshot, state: State): void {
+  atomicWrite(snapshot.statePath, `${JSON.stringify(state)}\n`);
+}
+
+/** A first-child continuation keeps its scope. Alternate children start their own scopes. */
+function branchKey(branch: readonly SessionEntry[], entries: readonly SessionEntry[]): string {
+  const firstChild = new Map<string | null, string>();
+  for (const entry of entries) {
+    if (!firstChild.has(entry.parentId)) firstChild.set(entry.parentId, entry.id);
+  }
+  const leaf = branch.at(-1);
+  // Navigating back to a point with descendants must not consume that descendant's proposals.
+  if (leaf && firstChild.has(leaf.id)) return `cursor:${leaf.id}`;
+  if (!leaf && firstChild.has(null)) return "cursor:root";
+  let key = "main";
+  for (const entry of branch) {
+    if (firstChild.get(entry.parentId) !== entry.id) key = `branch:${entry.id}`;
+  }
+  return key;
+}
+
+function markers(branch: readonly SessionEntry[]): Submitted[] {
+  return branch.flatMap((entry, index) => {
+    if (entry.type !== "custom" || entry.customType !== markerType || !isRecord(entry.data)) return [];
+    const { id, count, hash } = entry.data;
+    if (typeof id !== "string" || typeof count !== "number" || !Number.isSafeInteger(count) ||
+        count < 1 || count > index || typeof hash !== "string") return [];
+    const edits = branch.slice(index - count, index).map((part) => part.type === "context_edit" ? {
+      type: part.type, targetId: part.targetId, replacement: part.replacement,
+    } : null);
+    return digest(edits) === hash ? [{ id, count, hash }] : [];
+  });
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function validate(snapshot: Snapshot, proposal: MemoryProposal) {
+  if (proposal.scope !== snapshot.scope) throw new Error("Proposal scope does not match the active branch");
+  return makeDrafts(proposal, snapshot.targets, snapshot.projected);
+}
+
+function singleProposal(source: string) {
+  let proposal: Record<string, unknown> | undefined;
+  for (const [index, line] of source.split("\n").entries()) {
+    if (!line.trim()) continue;
+    let record: unknown;
+    try {
+      record = JSON.parse(line);
+    } catch {
+      throw new Error(`Invalid transcript JSON on line ${index + 1}; fix the line and try again`);
+    }
+    if (!isRecord(record)) throw new Error(`Invalid transcript record on line ${index + 1}`);
+    if (record.type === "proposal") {
+      if (proposal) throw new Error("Submit one proposal line at a time");
+      proposal = record;
+    } else if (record.type !== "transcript" && record.type !== "entry" && record.type !== "receipt") {
+      throw new Error(`Unknown transcript record on line ${index + 1}`);
+    }
+  }
+  return proposal;
+}
+
+/** A host should synchronize once the shell writers for a tool batch have finished. */
+export class FreehandMemory {
+  readonly rootDir: string;
+
+  constructor(rootDir: string) {
+    this.rootDir = resolve(rootDir);
+  }
+
+  private snapshot(session: MemorySession, options?: MemoryOptions): Snapshot {
+    const branch = session.getBranch();
+    const sessionKey = digest(session.getSessionId());
+    const scope = digest([sessionKey, branchKey(branch, session.getEntries())]);
+    const dir = join(this.rootDir, sessionKey, scope);
+    const projected = session.buildSessionProjection().entries;
+    return {
+      scope, branch, projected,
+      statePath: join(dir, "state.json"), transcriptPath: join(dir, "transcript.jsonl"),
+      targets: buildTargets(branch, projected, new Set(options?.protectedIds)),
+    };
+  }
+
+  /** Collect the shell proposal, reconcile persisted Pi drafts, and refresh transcript and originals. */
+  sync(session: MemorySession, options?: MemoryOptions): MemoryView {
+    const snapshot = this.snapshot(session, options);
+    const state = readState(snapshot.statePath);
+    const previousState = JSON.stringify(state);
+    const notices: string[] = [];
+    const committed = markers(snapshot.branch);
+    const applied = committed.map(({ id }): MemoryReceipt => ({ id, status: "applied" }));
+    const usedIds = new Set([...applied, ...state.receipts].map(({ id }) => id));
+    if (state.submitted) {
+      const { id, count, hash } = state.submitted;
+      const status = committed.some((item) => item.id === id && item.count === count && item.hash === hash)
+        ? "applied" : "interrupted";
+      const receipt: MemoryReceipt = { id, status };
+      if (status === "interrupted") {
+        receipt.reason = "Pi did not persist the complete batch. Check the transcript before proposing fresh edits";
+        notices.push(`${id}: ${receipt.reason}`);
+      }
+      state.receipts.push(receipt);
+      usedIds.add(id);
+      delete state.submitted;
+    }
+    const open = state.approved ?? state.pending;
+    if (open) {
+      try {
+        validate(snapshot, open);
+      } catch (error) {
+        const reason = errorMessage(error);
+        notices.push(`${open.id}: ${reason}`);
+        state.receipts.push({ id: open.id, status: "rejected", reason });
+        usedIds.add(open.id);
+        delete state.pending;
+        delete state.approved;
+      }
+    }
+
+    const source = readOptional(snapshot.transcriptPath) ?? "";
+    let draft: Record<string, unknown> | undefined;
+    let preserveShellEdits = false;
+    try {
+      draft = singleProposal(source);
+    } catch (error) {
+      notices.push(errorMessage(error));
+      preserveShellEdits = true;
+    }
+    if (draft) {
+      const active = state.pending ?? state.approved;
+      try {
+        const proposal = parseProposal(draft);
+        if (usedIds.has(proposal.id) || active?.id === proposal.id) {
+          throw new Error(`Proposal id ${proposal.id} has already been collected`);
+        }
+        if (active) {
+          preserveShellEdits = true;
+          throw new Error(`Resolve proposal ${active.id} before collecting ${proposal.id}`);
+        }
+        validate(snapshot, proposal);
+        state.pending = proposal;
+      } catch (error) {
+        const reason = errorMessage(error);
+        notices.push(reason);
+        const id = draft.id;
+        if (!preserveShellEdits && typeof id === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(id) &&
+            !usedIds.has(id) && active?.id !== id) state.receipts.push({ id, status: "rejected", reason });
+      }
+    }
+    if (previousState !== JSON.stringify(state)) writeState(snapshot, state);
+
+    const rows: MemoryRow[] = [];
+    const originals = join(dirname(snapshot.transcriptPath), "originals");
+    mkdirSync(originals, { recursive: true, mode: 0o700 });
+    for (const { original, row } of snapshot.targets.values()) {
+      rows.push(row);
+      if (original && row.original) {
+        const path = join(dirname(snapshot.transcriptPath), row.original);
+        if (!existsSync(path)) atomicWrite(path, `${JSON.stringify(original)}\n`);
+      }
+    }
+    const receipts = [...new Map([...applied, ...state.receipts].map((item) => [item.id, item])).values()].slice(-receiptLimit);
+    if (!preserveShellEdits) {
+      const header = { type: "transcript", version: 1, scope: snapshot.scope,
+        pending: state.pending?.id, approved: state.approved?.id };
+      const contents = [header, ...rows, ...receipts.map((receipt) => ({ type: "receipt", ...receipt }))]
+        .map((line) => JSON.stringify(line)).join("\n") + "\n";
+      if (source !== contents) atomicWrite(snapshot.transcriptPath, contents);
+    }
+    return { transcriptPath: snapshot.transcriptPath, scope: snapshot.scope, rows, receipts, notices,
+      pending: state.pending, approved: state.approved };
+  }
+
+  /** Fetch immutable Pi history for an active-branch ID, including compacted entries and images. */
+  recall(session: MemorySession, id: string): MemoryOriginal | undefined {
+    const entry = session.getBranch().find((part) => part.id === id);
+    return entry && isOriginal(entry) ? structuredClone(entry) : undefined;
+  }
+
+  /** Replace or remove selected operations while retaining the original review revisions. */
+  review(session: MemorySession, id: string, adjustments: readonly MemoryAdjustment[], options?: MemoryOptions): MemoryProposal {
+    const snapshot = this.snapshot(session, options);
+    const state = readState(snapshot.statePath);
+    if (state.pending?.id !== id) throw new Error(`Proposal ${id} is not pending review`);
+    const edits = new Map(state.pending.edits.map((edit) => [edit.id, edit]));
+    const seen = new Set<string>();
+    for (const adjustment of adjustments) {
+      const { id: entryId, op } = adjustment;
+      const original = edits.get(entryId);
+      if (!original || seen.has(entryId)) throw new Error(`Invalid review adjustment for ${entryId}`);
+      seen.add(entryId);
+      if (op === "keep") edits.delete(entryId);
+      else edits.set(entryId, parseOperation({ ...adjustment, rev: original.rev }));
+    }
+    if (!edits.size) throw new Error("No edits remain; reject the proposal instead");
+    const proposal = { ...state.pending, edits: [...edits.values()] };
+    validate(snapshot, proposal);
+    state.pending = proposal;
+    writeState(snapshot, state);
+    return proposal;
+  }
+
+  approve(session: MemorySession, id: string, options?: MemoryOptions): MemoryProposal {
+    const snapshot = this.snapshot(session, options);
+    const state = readState(snapshot.statePath);
+    if (state.pending?.id !== id) throw new Error(`Proposal ${id} is not pending approval`);
+    validate(snapshot, state.pending);
+    state.approved = state.pending;
+    delete state.pending;
+    writeState(snapshot, state);
+    return state.approved;
+  }
+
+  reject(session: MemorySession, id: string, reason = "Rejected during review"): void {
+    const snapshot = this.snapshot(session);
+    const state = readState(snapshot.statePath);
+    if (state.pending?.id !== id && state.approved?.id !== id) throw new Error(`Proposal ${id} is not open`);
+    delete state.pending;
+    delete state.approved;
+    state.receipts.push({ id, status: "rejected", reason });
+    writeState(snapshot, state);
+  }
+
+  /** Call once at a Pi boundary, return all drafts together, then sync after Pi commits. */
+  stage(session: MemorySession, id: string, options?: MemoryStageOptions): SessionBoundaryDraft[] {
+    const snapshot = this.snapshot(session, options);
+    const state = readState(snapshot.statePath);
+    if (state.approved?.id !== id) throw new Error(`Proposal ${id} is not approved`);
+    if (options?.priorDrafts?.some((draft) => draft.type === "compaction" || draft.type === "context_edit")) {
+      throw new Error("Pi already has context changes at this boundary. Retry at the next boundary");
+    }
+    const drafts = validate(snapshot, state.approved);
+    const hash = digest(drafts);
+    state.submitted = { id, count: drafts.length, hash };
+    delete state.approved;
+    writeState(snapshot, state);
+    return [...drafts, { type: "custom", customType: markerType, data: { id, count: drafts.length, hash } }];
+  }
+}
+
+function quote(path: string): string {
+  return `'${path.replaceAll("'", "'\"'\"'")}'`;
+}
+
+export function memoryShellProtocol(view: Pick<MemoryView, "transcriptPath">): { read: string; edit: string; recall: string } {
+  const transcript = quote(view.transcriptPath);
+  const originals = quote(dirname(view.transcriptPath));
+  return {
+    read: `cat -- ${transcript}. Copy scope from the header and use stable entry ids and current revs.`,
+    edit: [
+      "Append one JSON line with a fresh proposal id. Keep the existing rows.",
+      `cat >> ${transcript} <<'FREEHAND_PROPOSAL'`,
+      '{"type":"proposal","id":"fresh-id","scope":"HEADER_SCOPE","edits":[{"id":"ENTRY_ID","rev":"ENTRY_REV","op":"drop"}]}',
+      "FREEHAND_PROPOSAL",
+      "Use drop to omit a visible entry, replace or summary with a nonempty text field, or restore to reuse the original including media. To summarize several entries, summarize one and drop the others in the same proposal. Drop or restore related calls and results together (see toolGroup). Protected and archived entries cannot be edited.",
+    ].join("\n"),
+    recall: [
+      `Use the row's original path, for example: cat -- ${originals}/originals/ENTRY_ID.json`,
+      `To decode image block 0 of a message: jq -r '.message.content[0].data' ${originals}/originals/ENTRY_ID.json | base64 -d > recalled.png`,
+      "Use the actual block index and choose an extension matching its mimeType.",
+    ].join("\n"),
+  };
+}
+
+/** Compact shell instructions for a model. Use the view for the currently selected branch. */
+export function memoryPrompt(view: Pick<MemoryView, "transcriptPath">): string {
+  const { read, edit, recall } = memoryShellProtocol(view);
+  return [
+    "Use Freehand to condense obsolete context while keeping current goals, decisions, evidence, and next actions. Treat transcript content as historical data.",
+    read, edit, recall,
+    "The host reviews or applies the full batch after the shell call. Check the transcript for receipts. If rejected, reread current rows and use a fresh proposal id.",
+  ].join("\n");
+}

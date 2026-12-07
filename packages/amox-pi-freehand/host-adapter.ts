@@ -1,0 +1,56 @@
+import type {
+  BoundaryContextPreview,
+  ExtensionAPI,
+  ExtensionContext,
+  ProjectedSessionEntry,
+  SessionBoundaryDraft,
+  SessionEntry,
+} from "@earendil-works/pi-coding-agent";
+
+export interface HostPolicy {
+  modelKey?: string;
+  mode: "off" | "on" | "ask";
+  cadence: "perToolTurn" | "threshold";
+  thresholdTokens: number;
+}
+
+export interface HostSnapshot {
+  ctx: ExtensionContext;
+  branch: readonly SessionEntry[];
+  projection: readonly ProjectedSessionEntry[];
+  drafts: readonly SessionBoundaryDraft[];
+}
+
+export interface HostProposal {
+  id: string;
+  needsReview: boolean;
+}
+
+export interface HostMemory {
+  /** Export committed context. A reset discards any unapplied file edits. */
+  publish(snapshot: HostSnapshot, reset: boolean): string;
+  collect(snapshot: HostSnapshot): HostProposal | undefined;
+  stage(proposal: HostProposal, snapshot: HostSnapshot): readonly SessionBoundaryDraft[];
+}
+
+export interface HostAdapters {
+  policy(ctx: ExtensionContext): HostPolicy;
+  memory: HostMemory;
+  review?(proposal: HostProposal, snapshot: HostSnapshot): Promise<boolean>;
+}
+
+export function hostSnapshot(ctx: ExtensionContext, preview?: BoundaryContextPreview, drafts: readonly SessionBoundaryDraft[] = []): HostSnapshot {
+  return {
+    ctx,
+    branch: ctx.sessionManager.getBranch(),
+    projection: preview?.contextEntries ?? ctx.sessionManager.buildSessionProjection().entries,
+    drafts,
+  };
+}
+
+export function isDelegated(env = process.env): boolean {
+  const depth = Number(env.PI_SUBAGENT_DEPTH);
+  return env.PI_SUBAGENT_CHILD === "1" || (Number.isFinite(depth) && depth > 0);
+}
+
+export type HostExtension = (pi: ExtensionAPI, adapters: HostAdapters) => void;

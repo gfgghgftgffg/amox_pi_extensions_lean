@@ -15,6 +15,8 @@ export type MemorySession = Pick<ExtensionContext["sessionManager"],
 export interface MemoryOptions {
   /** Additional active user or control entries the host needs to keep intact. */
   protectedIds?: readonly string[];
+  /** Mode for the view being written. A newly collected proposal inherits the more restrictive mode. */
+  requireReview?: boolean;
 }
 
 export interface MemoryStageOptions extends MemoryOptions {
@@ -39,6 +41,8 @@ export interface MemoryView {
   rows: MemoryRow[];
   pending?: MemoryProposal;
   approved?: MemoryProposal;
+  pendingRequiresReview: boolean;
+  recovering?: string;
   receipts: MemoryReceipt[];
   notices: string[];
 }
@@ -56,6 +60,9 @@ interface State {
   version: 1;
   pending?: MemoryProposal;
   approved?: MemoryProposal;
+  viewRequiresReview?: boolean;
+  pendingRequiresReview?: boolean;
+  recovering?: string;
   submitted?: Submitted;
   receipts: MemoryReceipt[];
 }
@@ -219,6 +226,8 @@ export class FreehandMemory {
         usedIds.add(open.id);
         delete state.pending;
         delete state.approved;
+        delete state.pendingRequiresReview;
+        delete state.recovering;
       }
     }
 
@@ -244,6 +253,7 @@ export class FreehandMemory {
         }
         validate(snapshot, proposal);
         state.pending = proposal;
+        state.pendingRequiresReview = state.viewRequiresReview !== false || options?.requireReview !== false;
       } catch (error) {
         const reason = errorMessage(error);
         notices.push(reason);
@@ -252,6 +262,7 @@ export class FreehandMemory {
             !usedIds.has(id) && active?.id !== id) state.receipts.push({ id, status: "rejected", reason });
       }
     }
+    if (!preserveShellEdits && options?.requireReview !== undefined) state.viewRequiresReview = options.requireReview;
     if (previousState !== JSON.stringify(state)) writeState(snapshot, state);
 
     const rows: MemoryRow[] = [];
@@ -267,13 +278,14 @@ export class FreehandMemory {
     const receipts = [...new Map([...applied, ...state.receipts].map((item) => [item.id, item])).values()].slice(-receiptLimit);
     if (!preserveShellEdits) {
       const header = { type: "transcript", version: 1, scope: snapshot.scope,
-        pending: state.pending?.id, approved: state.approved?.id };
+        pending: state.pending?.id, approved: state.approved?.id, recovering: state.recovering };
       const contents = [header, ...rows, ...receipts.map((receipt) => ({ type: "receipt", ...receipt }))]
         .map((line) => JSON.stringify(line)).join("\n") + "\n";
       if (source !== contents) atomicWrite(snapshot.transcriptPath, contents);
     }
     return { transcriptPath: snapshot.transcriptPath, scope: snapshot.scope, rows, receipts, notices,
-      pending: state.pending, approved: state.approved };
+      pending: state.pending, approved: state.approved, pendingRequiresReview: state.pendingRequiresReview !== false,
+      recovering: state.recovering };
   }
 
   /** Fetch immutable Pi history for an active-branch ID, including compacted entries and images. */
@@ -305,13 +317,15 @@ export class FreehandMemory {
     return proposal;
   }
 
-  approve(session: MemorySession, id: string, options?: MemoryOptions): MemoryProposal {
+  approve(session: MemorySession, id: string, options?: MemoryOptions & { unattended?: boolean }): MemoryProposal {
     const snapshot = this.snapshot(session, options);
     const state = readState(snapshot.statePath);
     if (state.pending?.id !== id) throw new Error(`Proposal ${id} is not pending approval`);
+    if (options?.unattended && state.pendingRequiresReview !== false) throw new Error(`Proposal ${id} requires review`);
     validate(snapshot, state.pending);
     state.approved = state.pending;
     delete state.pending;
+    delete state.pendingRequiresReview;
     writeState(snapshot, state);
     return state.approved;
   }
@@ -322,8 +336,27 @@ export class FreehandMemory {
     if (state.pending?.id !== id && state.approved?.id !== id) throw new Error(`Proposal ${id} is not open`);
     delete state.pending;
     delete state.approved;
+    delete state.pendingRequiresReview;
+    delete state.recovering;
     state.receipts.push({ id, status: "rejected", reason });
     writeState(snapshot, state);
+  }
+
+  armRecovery(session: MemorySession, id: string, options?: MemoryOptions): void {
+    const snapshot = this.snapshot(session, options);
+    const state = readState(snapshot.statePath);
+    if (state.approved?.id !== id) throw new Error(`Proposal ${id} is not approved`);
+    if (state.approved.edits.some(edit => edit.op === "restore")) throw new Error("Recovery can only shorten or drop visible history");
+    validate(snapshot, state.approved);
+    state.recovering = id;
+    writeState(snapshot, state);
+  }
+
+  recoveryDrafts(session: MemorySession, options?: MemoryOptions) {
+    const snapshot = this.snapshot(session, options);
+    const state = readState(snapshot.statePath);
+    if (!state.approved || state.approved.id !== state.recovering) return [];
+    return validate(snapshot, state.approved);
   }
 
   /** Call once at a Pi boundary, return all drafts together, then sync after Pi commits. */
@@ -338,6 +371,7 @@ export class FreehandMemory {
     const hash = digest(drafts);
     state.submitted = { id, count: drafts.length, hash };
     delete state.approved;
+    delete state.recovering;
     writeState(snapshot, state);
     return [...drafts, { type: "custom", customType: markerType, data: { id, count: drafts.length, hash } }];
   }

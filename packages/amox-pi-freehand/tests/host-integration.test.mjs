@@ -50,23 +50,20 @@ function withSession(title, fn, options = {}) {
       assert.ok(model);
       const resourceLoader = new host.DefaultResourceLoader({
         cwd: isolated.cwd, agentDir: isolated.agentDir, settingsManager, noExtensions: true,
-        systemPrompt: "Custom prefix marker", additionalSkillPaths: [skillDir],
+        systemPrompt: options.stockPrompt ? undefined : "Custom prefix marker", additionalSkillPaths: [skillDir],
         additionalExtensionPaths: [extension, ...(options.autoresearch ? [options.autoresearch] : [])],
         extensionFactories: [(api) => {
           pi = api;
-          api.on("before_agent_start", event => { event.systemPromptOptions.sections.other = "Extension section marker"; });
+          api.on("before_agent_start", event => {
+            event.systemPromptOptions.sections.other = "Extension section marker";
+            event.systemPromptOptions.promptGuidelines.push("Extension rule marker");
+          });
           api.on("context", event => ({ messages: event.messages.filter(message => message.customType !== "goal-child-sentinel") }));
           api.on("turn_end", event => event.toolResults.length && ({ entries: [...event.entries, {
             type: "custom", customType: "other-extension", data: { ids: event.toolResultEntryIds },
           }] }));
         }],
       });
-      await resourceLoader.reload();
-      assert.deepEqual(resourceLoader.getExtensions().errors, []);
-      ({ session } = await host.createAgentSession({
-        cwd: isolated.cwd, agentDir: isolated.agentDir, model, modelRuntime, settingsManager,
-        resourceLoader, sessionManager: host.SessionManager.inMemory(isolated.cwd),
-      }));
       const streamFunction = (model, context) => {
         const request = { model, messages: structuredClone(context.messages) };
         requests.push(request);
@@ -87,17 +84,33 @@ function withSession(title, fn, options = {}) {
         stream.end(message);
         return stream;
       };
-      session.agent.streamFunction = streamFunction;
-      modelRuntime.streamSimple = streamFunction;
       const uiContext = {
         notify: text => notices.push(text),
         select: async (title, items) => reviewChoice(title, items),
         editor: async (_title, text) => text,
         setStatus: () => {},
       };
-      await session.bindExtensions({ mode: options.mode ?? "print", uiContext, onError: error => notices.push(error.error) });
+      async function openSession(sessionManager, reason = "startup") {
+        await resourceLoader.reload();
+        assert.deepEqual(resourceLoader.getExtensions().errors, []);
+        ({ session } = await host.createAgentSession({
+          cwd: isolated.cwd, agentDir: isolated.agentDir, model, modelRuntime, settingsManager,
+          resourceLoader, sessionManager, sessionStartEvent: { type: "session_start", reason },
+        }));
+        session.agent.streamFunction = streamFunction;
+        await session.bindExtensions({ mode: options.mode ?? "print", uiContext, onError: error => notices.push(error.error) });
+        return session;
+      }
+      modelRuntime.streamSimple = streamFunction;
+      await openSession(options.persistent ? host.SessionManager.create(isolated.cwd, isolated.sessionDir) : host.SessionManager.inMemory(isolated.cwd));
       await fn({ session, modelRuntime, requests, notices, isolated, pi,
         script(fn) { respond = fn; }, review(fn) { reviewChoice = fn; },
+        async resume() {
+          const path = session.sessionManager.getSessionFile();
+          assert.ok(path);
+          session.dispose();
+          return openSession(host.SessionManager.open(path, isolated.sessionDir), "resume");
+        },
       });
     } finally {
       session?.dispose();
@@ -152,13 +165,25 @@ withSession("preserves prompt, tools and context filters and applies a native ed
   assert.equal(metadata.data.ids.length, 2);
 });
 
+withSession("the default prompt is minimal and preserves tools, project, skills and contributed guidance", async ({ session, requests }) => {
+  await session.prompt("Normal task");
+  const messages = requests[0].messages;
+  const prompt = ai.getCurrentSystemPrompt(messages);
+  assert.match(prompt, /^You are a coding assistant in Pi\./);
+  assert.doesNotMatch(prompt, /Pi documentation \(read only|Additional tools may be available/);
+  for (const text of ["Local project guide marker", "Skill catalog marker", "Extension section marker", "Extension rule marker", "may keep all of it", "FREEHAND_PROPOSAL"]) {
+    assert.ok(prompt.includes(text), text);
+  }
+  assert.ok(ai.getCurrentTools(messages).some(tool => tool.name === "bash"));
+}, { stockPrompt: true });
+
 withSession("threshold asks once above the fixed limit, without a call of its own", async ({ session, requests }) => {
   await session.prompt("First");
   await session.prompt("Second");
   await session.prompt("Third");
   await session.prompt("Fourth");
   assert.equal(requests.length, 4);
-  const prompted = requests.filter(request => ai.getCurrentSystemPrompt(request.messages).includes("Review and trim the full transcript now"));
+  const prompted = requests.filter(request => ai.getCurrentSystemPrompt(request.messages).includes("Review the full transcript and edit only if useful"));
   assert.equal(prompted.length, 1);
 }, { config: { cadence: "threshold", thresholdTokens: 10 } });
 
@@ -177,7 +202,7 @@ withSession("selects from ctx.model and leaves accepted history in Pi", async ({
   assert.ok(transcriptPath(requests.at(-1)));
 }, { config: { defaultMode: "off", rules: [{ match: `openai/${primary}`, mode: "on" }] } });
 
-withSession("ask edits require approval even if the selected model switches to on", async ({ session, requests, script, review, modelRuntime }) => {
+withSession("ask proposals survive model changes, disabled mode and session resume until explicit approval", async ({ session, requests, script, review, modelRuntime, resume }) => {
   script((_request, n) => ({ text: n === 1 ? retained : "Done" }));
   await session.prompt("First");
   let reviewed = 0;
@@ -191,8 +216,32 @@ withSession("ask edits require approval even if the selected model switches to o
   assert.equal(reviewed, 1);
   assert.equal(requests.at(-1).model.id, alternate);
   assert.ok(!session.sessionManager.getBranch().some(entry => entry.type === "context_edit"));
-  assert.match(JSON.stringify(requests.at(-1).messages), /source evidence from the first turn/);
-}, { mode: "tui", config: { defaultMode: "on", rules: [{ match: `openai/${primary}`, mode: "ask" }] } });
+  const onRequest = requests.at(-1);
+  assert.match(JSON.stringify(onRequest.messages), /source evidence from the first turn/);
+  const path = transcriptPath(onRequest);
+  const assertPending = () => assert.equal(JSON.parse(readFileSync(path, "utf8").split("\n")[0]).pending, "shorten-evidence");
+  assertPending();
+  review(() => undefined);
+  const requestsBeforeRecovery = requests.length;
+  await session.prompt("/freehand-recover");
+  assert.equal(requests.length, requestsBeforeRecovery);
+  assertPending();
+  assert.equal(JSON.parse(readFileSync(path, "utf8").split("\n")[0]).recovering, undefined);
+  await session.prompt("/freehand off");
+  await session.prompt("Off model follow-up");
+  assert.equal(transcriptPath(requests.at(-1)), undefined);
+  assertPending();
+  session = await resume();
+  await session.prompt("Resumed model follow-up");
+  assertPending();
+  assert.ok(!session.sessionManager.getBranch().some(entry => entry.type === "context_edit"));
+  const choices = [0, "Shorten with editable replacement", "Apply review choices"];
+  review((_title, options) => { const choice = choices.shift(); return typeof choice === "number" ? options[choice] : choice; });
+  await session.prompt("/freehand review");
+  assert.equal(choices.length, 0);
+  await session.prompt("Use explicitly approved edit");
+  assert.ok(session.sessionManager.getBranch().some(entry => entry.type === "context_edit" && entry.replacement?.content?.[0]?.text === compacted));
+}, { mode: "tui", persistent: true, config: { defaultMode: "on", rules: [{ match: `openai/${primary}`, mode: "ask" }] } });
 
 withSession("ask review restores an omitted user message with its original image", async ({ session, requests, script, review, notices }) => {
   const image = { type: "image", mimeType: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR2kAAAAASUVORK5CYII=" };
@@ -264,8 +313,8 @@ withSession("active Freehand cancels Pi threshold compaction between tool turns"
   assert.match(JSON.stringify(requests.at(-1).messages), /context evidence/);
 }, { reserveTokens: 128_000 });
 
-withSession("provider overflow leaves a Pi omission and performs no hidden call", async ({ session, script, requests }) => {
-  script((_request, n) => n === 1 ? { text: "A previous turn" } : { error: "maximum context length exceeded" });
+withSession("local recovery applies a shell edit before the next provider request without compaction", async ({ session, script, requests, notices }) => {
+  script((_request, n) => n === 1 ? { text: retained } : { error: "maximum context length exceeded" });
   await session.prompt("First");
   await session.prompt("An overflowing request");
   assert.equal(requests.length, 2);
@@ -277,6 +326,27 @@ withSession("provider overflow leaves a Pi omission and performs no hidden call"
   await session.prompt("/freehand-tidy");
   await session.waitForIdle();
   assert.equal(requests.length, 2);
+  const path = transcriptPath(requests[1]);
+  assert.ok(notices.some(notice => notice?.includes(path) && notice.includes("/freehand-recover")));
+  const [header, ...rows] = readFileSync(path, "utf8").trimEnd().split("\n").map(JSON.parse);
+  const entry = rows.find(row => row.preview === retained);
+  const proposal = { type: "proposal", id: "human-recovery", scope: header.scope,
+    edits: [{ id: entry.id, rev: entry.rev, op: "replace", text: compacted }] };
+  writeFileSync(path, `${JSON.stringify(proposal)}\n`, { flag: "a" });
+  await session.prompt("/freehand-recover");
+  assert.equal(requests.length, 2);
+  assert.ok(notices.some(notice => notice?.includes("recovery is ready")), notices.join("\n"));
+  script(request => {
+    const context = JSON.stringify(request.messages);
+    return context.includes(retained) || !context.includes(compacted)
+      ? { error: "maximum context length exceeded" } : { text: "Recovered" };
+  });
+  await session.prompt("Retry original request");
+  assert.equal(requests.length, 3);
+  assert.equal(session.messages.at(-1).stopReason, "stop", notices.join("\n"));
+  const recoveredBranch = session.sessionManager.getBranch();
+  assert.ok(recoveredBranch.some(entry => entry.type === "context_edit" && entry.targetId === proposal.edits[0].id));
+  assert.ok(!recoveredBranch.some(entry => entry.type === "compaction"));
 });
 
 withSession("explicit tidy and a prepared manual compaction use the selected task model", async ({ session, script, requests }) => {
@@ -290,10 +360,6 @@ withSession("explicit tidy and a prepared manual compaction use the selected tas
   assert.equal(requests.length, 3);
   assert.match(JSON.stringify(requests.at(-1).messages), /retain sample ID/);
   assert.equal(requests.at(-1).model.id, primary);
-  await session.prompt("/freehand-recover explicit recovery focus");
-  await session.waitForIdle();
-  assert.equal(requests.length, 4);
-  assert.ok(session.sessionManager.getBranch().some(entry => entry.type === "compaction"));
 });
 
 if (process.env.PI_FREEHAND_AUTORESEARCH) {

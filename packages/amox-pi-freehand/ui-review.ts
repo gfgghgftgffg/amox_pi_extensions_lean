@@ -26,25 +26,25 @@ export function displayLabel(text: string): string {
   return terminalText(text).replace(/\s+/gu, " ").trim();
 }
 
-/** Return explicit keep decisions on cancellation, abort, or in a non-TUI run. */
+/** Dismissing review leaves the proposal pending. Applying all keep choices rejects it. */
 export async function reviewFreehandItems(
   ctx: ReviewContext,
   items: readonly FreehandReviewItem[],
-): Promise<FreehandReviewDecision[]> {
+): Promise<FreehandReviewDecision[] | undefined> {
   const keep: FreehandReviewDecision[] = items.map(({ id }) => ({ id, action: "keep" }));
-  if (!ctx.hasUI || ctx.mode !== "tui" || items.length === 0 || ctx.signal?.aborted) return keep;
+  if (!ctx.hasUI || ctx.mode !== "tui" || items.length === 0 || ctx.signal?.aborted) return;
 
   const decisions = [...keep];
   const apply = "Apply review choices";
-  const discard = "Cancel and keep all originals";
+  const discard = "Leave pending";
   const dialog = { signal: ctx.signal, blockedKind: "question" as const };
   while (!ctx.signal?.aborted) {
     const labels = items.map((item, index) => `${index + 1}. [${decisions[index].action}] ${displayLabel(item.label)}`);
     const selected = await ctx.ui.select("Freehand review · choose an item", [...labels, apply, discard], dialog);
-    if (ctx.signal?.aborted || selected === undefined || selected === discard) return keep;
+    if (ctx.signal?.aborted || selected === undefined || selected === discard) return;
     if (selected === apply) return decisions;
     const index = labels.indexOf(selected);
-    if (index === -1) return keep;
+    if (index === -1) return;
 
     const { id, label, path, originalText, proposedText, restoreOnly } = items[index];
     const title = displayLabel(label);
@@ -54,7 +54,7 @@ export async function reviewFreehandItems(
       ? ["View original", "Skip restore", "Restore original", "Back"]
       : ["View original", "Keep original", "Drop from context", "Shorten with editable replacement", "Back"];
     const choice = await ctx.ui.select(`Review ${title}${where}`, actions, dialog);
-    if (ctx.signal?.aborted) return keep;
+    if (ctx.signal?.aborted) return;
     if (choice === "View original") {
       await ctx.ui.editor(`Original · ${title} (changes discarded)`, terminalText(originalText));
     } else if (choice === "Keep original" || choice === "Skip restore") {
@@ -76,5 +76,4 @@ export async function reviewFreehandItems(
       }
     }
   }
-  return keep;
 }

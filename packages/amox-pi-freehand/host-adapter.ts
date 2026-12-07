@@ -1,5 +1,6 @@
 import type {
   BoundaryContextPreview,
+  ContextEvent,
   ExtensionAPI,
   ExtensionContext,
   ProjectedSessionEntry,
@@ -24,13 +25,15 @@ export interface HostSnapshot {
 export interface HostProposal {
   id: string;
   needsReview: boolean;
+  recovering?: boolean;
 }
 
 export interface HostMemory {
-  /** Export committed context. A reset discards any unapplied file edits. */
-  publish(snapshot: HostSnapshot, reset: boolean): string;
+  publish(snapshot: HostSnapshot): { path: string; protocol: string };
   collect(snapshot: HostSnapshot): HostProposal | undefined;
   stage(proposal: HostProposal, snapshot: HostSnapshot): readonly SessionBoundaryDraft[];
+  armRecovery(snapshot: HostSnapshot): Promise<boolean>;
+  recoverContext(snapshot: HostSnapshot, messages: ContextEvent["messages"]): ContextEvent["messages"] | undefined;
 }
 
 export interface HostAdapters {

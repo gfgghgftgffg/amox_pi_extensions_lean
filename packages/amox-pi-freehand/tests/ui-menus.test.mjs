@@ -137,14 +137,14 @@ test("approval applies per-item keep, drop and edited replacement only on submit
   assert.equal(f.dialogs.at(-2).prefill, "Short");
 });
 
-test("approval cancellation and noninteractive runs keep all originals", async (t) => {
+test("dismissed and unavailable reviews leave the proposal pending", async (t) => {
   const f = fixture(t);
   f.choices.push(0, "Drop from context", undefined);
-  assert.deepEqual(await reviewFreehandItems(f.ctx, items), keep);
+  assert.equal(await reviewFreehandItems(f.ctx, items), undefined);
   const dialogCount = f.dialogs.length;
   for (const mode of ["rpc", "print", "json"]) {
-    assert.deepEqual(await reviewFreehandItems({ ...f.ctx, mode, hasUI: mode === "rpc" }, items), keep);
+    assert.equal(await reviewFreehandItems({ ...f.ctx, mode, hasUI: mode === "rpc" }, items), undefined);
   }
-  assert.deepEqual(await reviewFreehandItems({ ...f.ctx, signal: AbortSignal.abort() }, items), keep);
+  assert.equal(await reviewFreehandItems({ ...f.ctx, signal: AbortSignal.abort() }, items), undefined);
   assert.equal(f.dialogs.length, dialogCount);
 });

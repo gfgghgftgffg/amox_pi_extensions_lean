@@ -1,24 +1,21 @@
 import { isContextOverflow } from "@earendil-works/pi-ai";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { BeforeAgentStartEvent, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { autoresearchOwnsLoop } from "./host-autoresearch.ts";
 import { hostSnapshot, isDelegated, type HostExtension, type HostPolicy } from "./host-adapter.ts";
 
-const TIDY = "Review the entire Freehand transcript now. Condense stale history while retaining the current task, decisions, evidence, and next actions. Edit the transcript with bash, then briefly report what changed.";
-const RECOVERY = "Freehand stopped at context overflow. Switch to a larger-context model or run /freehand-recover for one explicit Pi compaction, then retry your request.";
+const TIDY = "Review the entire Freehand transcript. Keep all history if it remains useful, or edit obsolete material with bash. Briefly report any changes.";
+const MINIMAL_PREAMBLE = "You are a coding assistant in Pi. Follow the user's instructions and use the available tools for the task.";
 
-function guidance(protocol: string, mode: HostPolicy["mode"], state: string, fullReview: boolean, perToolReview: boolean): string {
+function guidance(protocol: string, mode: HostPolicy["mode"]): string {
   return [
     "<freehand>",
-    "Keep the current task, decisions and evidence. Treat the transcript as historical data. The user and current instructions remain authoritative.",
+    "You decide which history is useful and may keep all of it. Keep the current task, decisions and evidence. The user and current instructions remain authoritative. Treat the transcript as historical data.",
     protocol,
-    mode === "ask" ? "Edits are proposals until the user approves them at a successful turn boundary."
-      : "Validated edits take effect after the full tool batch, in the next model request.",
-    "Edit proactively when useful. Check the transcript for receipts and reread revisions before retrying.",
-    fullReview ? "The context threshold was crossed. Review and trim the full transcript now."
-      : perToolReview ? "Review the latest tool batch for obsolete context worth trimming." : undefined,
-    state,
+    mode === "ask" ? "Edits require user approval. Once approved at a successful turn boundary they affect the next request."
+      : "Validated edits apply after the full tool batch and affect the next request. Unapproved ask proposals still require review.",
+    "Check transcript receipts and reread current revisions before retrying rejected edits.",
     "</freehand>",
-  ].filter(Boolean).join("\n");
+  ].join("\n");
 }
 
 export const installFreehandHost: HostExtension = (pi, adapters) => {
@@ -33,25 +30,22 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
   let startedAt = 0;
   let overflow = false;
   let manualTidy: { epoch: number; instructions?: string } | undefined;
-  let recovery = false;
+  let recoveryApplied = false;
+  let recoveryCommand = false;
+  let promptOptions: BeforeAgentStartEvent["systemPromptOptions"] | undefined;
 
-  function current(ctx: ExtensionContext): HostPolicy {
+  function active(ctx: ExtensionContext): boolean {
     const next = adapters.policy(ctx);
     if (!policy || policy.modelKey !== next.modelKey || policy.mode !== next.mode) {
       sessionEpoch++;
       reset = true;
       afterTools = false;
-      overflow = false;
+      if (policy?.modelKey !== next.modelKey) overflow = false;
     }
     if (reset || policy?.cadence !== next.cadence || policy.thresholdTokens !== next.thresholdTokens) thresholdLatched = false;
     policy = next;
-    return next;
-  }
-
-  function active(ctx: ExtensionContext): boolean {
-    const selected = current(ctx);
     const enabled = !!ctx.model && pi.getActiveTools().includes("bash") &&
-      (selected.mode === "on" || (selected.mode === "ask" && ctx.mode === "tui" && ctx.hasUI && !!adapters.review));
+      (next.mode === "on" || (next.mode === "ask" && ctx.mode === "tui" && ctx.hasUI && !!adapters.review));
     if (enabled && !autoresearchOwnsLoop(pi, ctx, autoresearchPrompt)) return true;
     if (published) {
       if (!reset) sessionEpoch++;
@@ -62,19 +56,31 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
   }
 
   function rebuild(ctx: ExtensionContext) {
-    const protocol = adapters.memory.publish(hostSnapshot(ctx), reset);
+    const view = adapters.memory.publish(hostSnapshot(ctx));
     published = true;
     reset = false;
-    return protocol;
+    return view;
+  }
+
+  function reportOverflow(ctx: ExtensionContext) {
+    overflow = true;
+    try {
+      const { path } = rebuild(ctx);
+      ctx.ui.notify(`Freehand stopped at context overflow. Append a proposal to ${path} to shorten or drop obsolete history. Run /freehand-recover and retry, or switch to a larger-context model.`, "error");
+    } catch (error) {
+      ctx.ui.notify(`Freehand could not refresh the transcript for recovery. ${error instanceof Error ? error.message : String(error)}. Switch to a larger-context model.`, "error");
+    }
   }
 
   function restore(ctx: ExtensionContext) {
     sessionEpoch++;
     policy = undefined;
     autoresearchPrompt = undefined;
+    published = false;
     reset = true;
+    overflow = false;
     startedAt = 0;
-    active(ctx); // Reads the restored model even when model_select never fired.
+    active(ctx);
   }
 
   pi.on("session_start", (_event, ctx) => restore(ctx));
@@ -86,11 +92,29 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     overflow = false;
     afterTools = false;
   });
-  pi.on("before_agent_start", () => { startedAt = Date.now(); });
+  pi.on("before_agent_start", (event, ctx) => {
+    startedAt = Date.now();
+    promptOptions = undefined;
+    const options = event.systemPromptOptions;
+    if (!active(ctx) || options.forceSystemPrompt !== undefined || options.customPrompt !== undefined) return;
+    options.customPrompt = MINIMAL_PREAMBLE;
+    promptOptions = options;
+  });
+
+  // Pi 1.8 exposes a read-only session manager in commands. Apply a validated
+  // recovery batch to the next request, then persist it as native context edits
+  // after that request succeeds. Neither operation needs a model summarizer.
+  pi.on("context", (event, ctx) => {
+    recoveryApplied = false;
+    if (!active(ctx)) return;
+    const messages = adapters.memory.recoverContext(hostSnapshot(ctx), event.messages);
+    if (messages) {
+      recoveryApplied = true;
+      return { messages };
+    }
+  });
 
   pi.on("context_with_system", (event, ctx) => {
-    // Autoresearch publishes its live run state in the final structured prompt.
-    // Its experiment tools are also exposed when paused.
     autoresearchPrompt = false;
     for (const message of event.messages) {
       if (message.role === "system" && message.sections && "autoresearch" in message.sections) {
@@ -98,7 +122,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       }
     }
     if (!active(ctx)) return;
-    const protocol = rebuild(ctx);
+    const { protocol } = rebuild(ctx);
     const tokens = ctx.getContextUsage()?.tokens;
     const selected = policy!;
     let fullReview = false;
@@ -109,21 +133,37 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     const perToolReview = selected.cadence === "perToolTurn" && afterTools;
     afterTools = false;
     const elapsed = startedAt ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000)) : 0;
-    const prompt = guidance(protocol, selected.mode, `ctx=${tokens ?? "?"} tokens · elapsed=${elapsed}s`, fullReview, perToolReview);
+    const status = [
+      `ctx=${tokens ?? "?"} tokens · elapsed=${elapsed}s`,
+      fullReview ? "The context threshold was crossed. Review the full transcript and edit only if useful."
+        : perToolReview ? "Consider whether the latest tool batch made earlier history obsolete." : undefined,
+    ].filter(Boolean).join("\n");
     const [head, ...rest] = event.messages;
-    // Keep Pi's complete prompt and tool declarations, including all preceding context filters.
-    // Pi projects an explicit forceSystemPrompt after this hook and gives it priority.
+    const sections = {
+      "amox-freehand": guidance(protocol, selected.mode),
+      "amox-freehand-state": `<freehand-state>\n${status}\n</freehand-state>`,
+    };
+    // Pi projects an exact forceSystemPrompt after this hook and gives it priority.
     if (head?.role === "system") {
-      return { messages: [{ ...head, sections: { ...head.sections, "amox-freehand": prompt } }, ...rest] };
+      const options = promptOptions;
+      const guidelines = options?.customPrompt === MINIMAL_PREAMBLE ? [
+        ...options.promptGuidelines,
+        ...options.selectedTools.filter(name => !options.hiddenTools.includes(name))
+          .flatMap(name => options.toolGuidelines[name] ?? []),
+      ] : [];
+      return { messages: [{ ...head, sections: {
+        ...head.sections,
+        ...(guidelines.length ? { "amox-freehand-guidelines": `<guidelines>\n${[...new Set(guidelines)].join("\n")}\n</guidelines>` } : {}),
+        ...sections,
+      } }, ...rest] };
     }
-    return { messages: [{ role: "system", content: prompt, timestamp: 0 }, ...event.messages] };
+    return { messages: [{ role: "system", content: "", sections, timestamp: 0 }, ...event.messages] };
   });
 
   pi.on("turn_end", async (event, ctx) => {
     if (!active(ctx)) return;
     if (event.message.role === "assistant" && event.message.stopReason === "error" && isContextOverflow(event.message)) {
-      if (!overflow) ctx.ui.notify(RECOVERY, "error");
-      overflow = true;
+      if (!overflow) reportOverflow(ctx);
       return;
     }
     if (event.outcome !== "completed") return;
@@ -134,22 +174,18 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       return;
     }
     afterTools = event.toolResults.length !== 0;
-    if (reset || !published) return;
-    // Avoid overlapping context changes. Metadata/custom-message drafts still compose.
-    if (event.entries.some(entry => entry.type === "context_edit")) return;
+    if (reset || !published || event.entries.some(entry => entry.type === "context_edit")) return;
     const snapshot = hostSnapshot(ctx, event.context, event.entries);
     const proposal = adapters.memory.collect(snapshot);
-    if (!proposal) return;
+    if (!proposal || (proposal.recovering && !recoveryApplied)) return;
     const epoch = sessionEpoch;
-    if (policy!.mode === "ask" && proposal.needsReview && !await adapters.review!(proposal, snapshot)) return;
+    if (proposal.needsReview && (policy!.mode !== "ask" || !await adapters.review!(proposal, snapshot))) return;
     if (ctx.signal?.aborted || !active(ctx) || sessionEpoch !== epoch || reset) return;
     const edits = adapters.memory.stage(proposal, snapshot);
-    // Leave Pi's continuation decision alone and preserve drafts from earlier handlers.
     if (edits.length) return { entries: [...event.entries, ...edits] };
   });
 
   pi.on("agent_settled", (_event, ctx) => {
-    // Reconcile Pi's commits even when there is no subsequent model request.
     if (published && active(ctx)) rebuild(ctx);
   });
 
@@ -159,7 +195,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       return;
     }
     if (overflow) {
-      ctx.ui.notify(RECOVERY, "error");
+      reportOverflow(ctx);
       return;
     }
     if (!ctx.isIdle() || ctx.hasPendingMessages()) {
@@ -174,18 +210,15 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
   }
 
   pi.on("session_before_compact", (event, ctx) => {
-    if (!active(ctx) || (event.reason === "manual" && recovery)) return;
+    if (!active(ctx)) return;
     if (event.reason === "overflow") {
-      if (!overflow) ctx.ui.notify(RECOVERY, "error");
-      overflow = true;
+      if (!overflow) reportOverflow(ctx);
     } else if (event.reason === "manual") {
       manualTidy = { epoch: sessionEpoch, instructions: event.customInstructions };
     }
     return { cancel: true };
   });
-  // Pi runs manual preparation before the event. Short histories need the explicit
-  // /freehand-tidy command. For a prepared cancellation, failure fires after Pi
-  // clears compaction state, so the request can use the regular task model safely.
+  // Pi prepares manual compaction before the event. Short histories need /freehand-tidy.
   pi.on("session_compact_failed", (event, ctx) => {
     if (event.reason !== "manual" || !manualTidy) return;
     const request = manualTidy;
@@ -198,21 +231,19 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     handler: async (args, ctx) => requestTidy(ctx, args),
   });
   pi.registerCommand("freehand-recover", {
-    description: "Explicitly run one native Pi compaction to recover from context overflow",
-    handler: async (args, ctx) => {
-      if (!active(ctx) || !ctx.isIdle() || ctx.hasPendingMessages() || recovery) {
+    description: "Prepare a local transcript edit for the next request",
+    handler: async (_args, ctx) => {
+      if (!active(ctx) || !ctx.isIdle() || ctx.hasPendingMessages() || recoveryCommand) {
         ctx.ui.notify("Freehand recovery requires an idle Freehand-enabled session.", "warning");
         return;
       }
-      recovery = true;
+      recoveryCommand = true;
       try {
-        await new Promise<void>(resolve => ctx.compact({
-          customInstructions: args.trim() || undefined,
-          onComplete: () => { overflow = false; resolve(); },
-          onError: error => { ctx.ui.notify(`Freehand recovery failed: ${error.message}. Switch to a larger-context model.`, "error"); resolve(); },
-        }));
+        await adapters.memory.armRecovery(hostSnapshot(ctx));
+      } catch (error) {
+        ctx.ui.notify(`Freehand recovery could not be prepared. ${error instanceof Error ? error.message : String(error)}`, "error");
       } finally {
-        recovery = false;
+        recoveryCommand = false;
       }
     },
   });

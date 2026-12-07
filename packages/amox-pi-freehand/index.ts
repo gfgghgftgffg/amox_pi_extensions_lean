@@ -1,4 +1,5 @@
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { createFreehandModelChoice, defaultFreehandConfig, freehandConfigPath, loadFreehandConfig, saveFreehandConfig } from "./config.ts";
 import { hostSnapshot, isDelegated, type HostSnapshot } from "./host-adapter.ts";
@@ -62,16 +63,14 @@ export default function freehand(pi: ExtensionAPI): void {
     return choice.resolve(config);
   };
 
-  function synchronize(snapshot: HostSnapshot, reset = false): MemoryView {
-    const session = snapshot.ctx.sessionManager;
-    const options = { protectedIds: protectedIds(snapshot.branch) };
+  const memoryOptions = (snapshot: HostSnapshot) => ({
+    protectedIds: protectedIds(snapshot.branch),
+    requireReview: policy(snapshot.ctx).mode !== "on",
+  });
+
+  function synchronize(snapshot: HostSnapshot): MemoryView {
     const start = Date.now();
-    let next = memory.sync(session, options);
-    const unapplied = next.approved ?? next.pending;
-    if (reset && unapplied) {
-      memory.reject(session, unapplied.id, "Freehand mode, model, or branch changed before the edit was applied");
-      next = memory.sync(session, options);
-    }
+    const next = memory.sync(snapshot.ctx.sessionManager, memoryOptions(snapshot));
     const notices = new Set(next.notices);
     for (const notice of notices) if (!notified.has(notice)) snapshot.ctx.ui.notify(notice, "warning");
     notified = notices;
@@ -83,7 +82,7 @@ export default function freehand(pi: ExtensionAPI): void {
   async function review(id: string, snapshot: HostSnapshot): Promise<boolean> {
     const ctx = snapshot.ctx;
     const selected = policy(ctx);
-    if (!ctx.hasUI || ctx.mode !== "tui" || selected.mode !== "ask") return false;
+    if (!ctx.hasUI || ctx.mode !== "tui" || selected.mode === "off") return false;
     const view = latest;
     const proposal = view?.pending;
     if (!view || !proposal || proposal.id !== id) return false;
@@ -101,7 +100,7 @@ export default function freehand(pi: ExtensionAPI): void {
       };
     }));
     const now = policy(ctx);
-    if (ctx.signal?.aborted || session.getLeafId() !== leafId || now.modelKey !== selected.modelKey || now.mode !== selected.mode) return false;
+    if (!decisions || ctx.signal?.aborted || session.getLeafId() !== leafId || now.modelKey !== selected.modelKey || now.mode !== selected.mode) return false;
     if (decisions.every(decision => decision.action === "keep")) {
       memory.reject(session, id);
       synchronize(snapshot);
@@ -110,7 +109,7 @@ export default function freehand(pi: ExtensionAPI): void {
     const adjustments: MemoryAdjustment[] = decisions.map(decision => decision.action === "shorten"
       ? { id: decision.id, op: "replace", text: decision.replacement }
       : { id: decision.id, op: decision.action });
-    const options = { protectedIds: protectedIds(snapshot.branch) };
+    const options = memoryOptions(snapshot);
     try {
       memory.review(session, id, adjustments, options);
       memory.approve(session, id, options);
@@ -130,24 +129,75 @@ export default function freehand(pi: ExtensionAPI): void {
   installFreehandHost(pi, {
     policy,
     memory: {
-      publish(snapshot, reset) {
-        const protocol = memoryShellProtocol(synchronize(snapshot, reset));
-        return [protocol.read, protocol.edit, protocol.recall].join("\n");
+      publish(snapshot) {
+        const view = synchronize(snapshot);
+        const { read, edit, recall } = memoryShellProtocol(view);
+        return { path: view.transcriptPath, protocol: [read, edit, recall].join("\n") };
       },
       collect(snapshot) {
         const view = synchronize(snapshot);
-        if (view.approved) return { id: view.approved.id, needsReview: false };
-        if (view.pending) return { id: view.pending.id, needsReview: true };
+        if (view.approved) return { id: view.approved.id, needsReview: false, recovering: view.recovering === view.approved.id };
+        if (view.pending) return { id: view.pending.id, needsReview: view.pendingRequiresReview || policy(snapshot.ctx).mode === "ask" };
       },
       stage(proposal, snapshot) {
         const session = snapshot.ctx.sessionManager;
-        const options = { protectedIds: protectedIds(snapshot.branch), priorDrafts: snapshot.drafts };
-        if (latest?.pending?.id === proposal.id && policy(snapshot.ctx).mode === "on") {
-          memory.approve(session, proposal.id, options);
+        const options = { ...memoryOptions(snapshot), priorDrafts: snapshot.drafts };
+        if (latest?.pending?.id === proposal.id) {
+          if (proposal.needsReview || policy(snapshot.ctx).mode !== "on") return [];
+          memory.approve(session, proposal.id, { ...options, unattended: true });
         }
         const edits = memory.stage(session, proposal.id, options);
         latest = undefined;
         return edits;
+      },
+      async armRecovery(snapshot) {
+        const { ctx } = snapshot;
+        const session = ctx.sessionManager;
+        const view = synchronize(snapshot);
+        const proposal = view.approved ?? view.pending;
+        if (!proposal) {
+          ctx.ui.notify(`Append a Freehand proposal to ${view.transcriptPath}, then run /freehand-recover.`, "warning");
+          return false;
+        }
+        if (proposal.edits.some(edit => edit.op === "restore")) {
+          ctx.ui.notify("Freehand recovery can only shorten or drop visible history. Resolve the restore proposal through /freehand review first.", "warning");
+          return false;
+        }
+        const leafId = session.getLeafId();
+        const mode = policy(ctx);
+        const options = memoryOptions(snapshot);
+        if (view.pending) {
+          if (view.pendingRequiresReview || mode.mode === "ask") {
+            if (!await review(proposal.id, snapshot)) return false;
+          } else {
+            memory.approve(session, proposal.id, { ...options, unattended: true });
+          }
+        }
+        const now = policy(ctx);
+        if (!ctx.isIdle() || ctx.hasPendingMessages() || session.getLeafId() !== leafId || now.mode !== mode.mode || now.modelKey !== mode.modelKey) return false;
+        memory.armRecovery(session, proposal.id, options);
+        synchronize(snapshot);
+        ctx.ui.notify(`Freehand recovery is ready. Retry your request.`, "info");
+        return true;
+      },
+      recoverContext(snapshot, messages) {
+        const drafts = memory.recoveryDrafts(snapshot.ctx.sessionManager, memoryOptions(snapshot));
+        if (!drafts.length) return;
+        const replacements = new Map<number, (typeof messages)[number] | null>();
+        for (const draft of drafts) {
+          const projected = snapshot.projection.find(entry => entry.sourceEntry.id === draft.targetId);
+          const original = projected?.messages[0];
+          const matches = original ? messages.flatMap((message, index) => isDeepStrictEqual(message, original) ? [index] : []) : [];
+          if (matches.length !== 1 || replacements.has(matches[0])) {
+            throw new Error(`Cannot identify Freehand recovery target ${draft.targetId} in the active request context`);
+          }
+          replacements.set(matches[0], draft.replacement === null ? null :
+            { ...original, content: draft.replacement.content } as (typeof messages)[number]);
+        }
+        return messages.flatMap((message, index) => {
+          const replacement = replacements.get(index);
+          return replacement === null ? [] : [replacement ?? message];
+        });
       },
     },
     review: (proposal, snapshot) => review(proposal.id, snapshot),
@@ -160,8 +210,11 @@ export default function freehand(pi: ExtensionAPI): void {
     updateConfig(next) { saveFreehandConfig(next, configPath); config = next; },
     async reviewPending(ctx) {
       if (!ctx.isIdle()) { ctx.ui.notify("Wait for the current turn to settle.", "warning"); return; }
-      if (!latest?.pending || policy(ctx).mode !== "ask") { ctx.ui.notify("Freehand has no proposal waiting for review.", "info"); return; }
-      await review(latest.pending.id, hostSnapshot(ctx));
+      if (policy(ctx).mode === "off") { ctx.ui.notify("Enable Freehand to review the pending proposal.", "info"); return; }
+      const snapshot = hostSnapshot(ctx);
+      const view = synchronize(snapshot);
+      if (!view.pending) { ctx.ui.notify("Freehand has no proposal waiting for review.", "info"); return; }
+      await review(view.pending.id, snapshot);
     },
   });
   pi.on("session_start", (_event, ctx) => ui.start(ctx));

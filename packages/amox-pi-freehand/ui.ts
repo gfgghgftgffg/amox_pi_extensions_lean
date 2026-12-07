@@ -14,7 +14,7 @@ export { reviewFreehandItems, type FreehandReviewDecision, type FreehandReviewIt
 export const FREEHAND_STATUS_KEY = "freehand";
 export const FREEHAND_SHORTCUT = "alt+shift+f";
 const STARLINE_API = Symbol.for("pi-starline.pill-api.v1");
-const CADENCE_LABELS = { perToolTurn: "每工具轮自主整理", threshold: "达到阈值后完整梳理" } as const;
+const CADENCE_LABELS = { perToolTurn: "每 N 个工具轮自主整理", threshold: "达到阈值后完整梳理", either: "按工具轮提醒，也在阈值处完整梳理" } as const;
 
 export interface FreehandUIState {
   config: FreehandConfig;
@@ -66,7 +66,7 @@ function heading({ effective }: FreehandUIState): string {
 }
 
 function detailLines(ctx: ExtensionContext, state: FreehandUIState): string[] {
-  const { cadence, thresholdTokens } = state.effective;
+  const { cadence, toolTurnInterval, thresholdTokens } = state.effective;
   const context = ctx.getContextUsage();
   const { lastRun } = state;
   const time = lastRun ? new Date(lastRun.timestamp).toLocaleString() : "Never";
@@ -74,7 +74,9 @@ function detailLines(ctx: ExtensionContext, state: FreehandUIState): string[] {
   const sessionPath = ctx.sessionManager.getSessionFile();
   return [
     ...heading(state).split("\n"),
-    `Cadence: ${CADENCE_LABELS[cadence]}${cadence === "threshold" ? ` (${thresholdTokens.toLocaleString()} context tokens)` : ""}`,
+    `Cadence: ${CADENCE_LABELS[cadence]}`,
+    ...(cadence !== "threshold" ? [`Tool turn interval: ${toolTurnInterval}`] : []),
+    ...(cadence !== "perToolTurn" ? [`Threshold: ${thresholdTokens.toLocaleString()} context tokens`] : []),
     `Context: ${context?.tokens == null ? "Unknown" : `${context.tokens.toLocaleString()} / ${context.contextWindow.toLocaleString()} tokens`}`,
     `Pending review: ${state.pendingCount ?? 0}`,
     `Last run: ${time}${duration}`,
@@ -175,9 +177,10 @@ export function createFreehandUI(host: FreehandUIHost) {
     const { config } = host.getState(ctx);
     const defaultMode = `Default mode · ${config.defaultMode}`;
     const cadence = `Cadence · ${CADENCE_LABELS[config.cadence]}`;
+    const interval = `Tool turn interval · ${config.toolTurnInterval}`;
     const threshold = `Threshold · ${config.thresholdTokens.toLocaleString()} tokens`;
     const showPill = `Show FH pill · ${config.showPill ? "yes" : "no"}`;
-    const selected = await ctx.ui.select("Freehand defaults", [defaultMode, cadence, threshold, showPill]);
+    const selected = await ctx.ui.select("Freehand defaults", [defaultMode, cadence, interval, threshold, showPill]);
     let patch: Partial<FreehandConfig>;
     if (selected === defaultMode) {
       const mode = await pickMode(ctx, "Default mode");
@@ -185,9 +188,13 @@ export function createFreehandUI(host: FreehandUIHost) {
       patch = { defaultMode: mode };
     } else if (selected === cadence) {
       const label = await ctx.ui.select("Cadence", Object.values(CADENCE_LABELS));
-      const value = (["perToolTurn", "threshold"] as const).find((key) => CADENCE_LABELS[key] === label);
+      const value = (["perToolTurn", "threshold", "either"] as const).find((key) => CADENCE_LABELS[key] === label);
       if (!value) return;
       patch = { cadence: value };
+    } else if (selected === interval) {
+      const value = await ctx.ui.input("Completed tool rounds between reminders", String(config.toolTurnInterval));
+      if (value === undefined) return;
+      patch = { toolTurnInterval: Number(value) };
     } else if (selected === threshold) {
       const value = await ctx.ui.input("Context token threshold", String(config.thresholdTokens));
       if (value === undefined) return;

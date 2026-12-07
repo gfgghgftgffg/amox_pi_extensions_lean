@@ -156,7 +156,7 @@ withSession("preserves prompt, tools and context filters and applies a native ed
   assert.doesNotMatch(JSON.stringify(requests[1].messages), /hidden goal audit/);
   assert.match(JSON.stringify(requests[2].messages), /short evidence/);
   assert.match(JSON.stringify(requests[2].messages), /parallel evidence/);
-  assert.match(ai.getCurrentSystemPrompt(requests[2].messages), /latest tool batch/);
+  assert.match(ai.getCurrentSystemPrompt(requests[2].messages), /what changed over the last tool round/);
   const branch = session.sessionManager.getBranch();
   const original = branch.find(entry => entry.type === "message" && entry.message.content?.[0]?.text === retained);
   assert.ok(original);
@@ -171,11 +171,17 @@ withSession("the default prompt is minimal and preserves tools, project, skills 
   const prompt = ai.getCurrentSystemPrompt(messages);
   assert.match(prompt, /^You are a coding assistant in Pi\./);
   assert.doesNotMatch(prompt, /Pi documentation \(read only|Additional tools may be available/);
-  for (const text of ["Local project guide marker", "Skill catalog marker", "Extension section marker", "Extension rule marker", "may keep all of it", "FREEHAND_PROPOSAL"]) {
+  for (const text of ["Local project guide marker", "Skill catalog marker", "Extension section marker", "Extension rule marker", "editable history is in the transcript.jsonl", "reduce context overhead and stay focused", "may keep all of it", "FREEHAND_PROPOSAL"]) {
     assert.ok(prompt.includes(text), text);
   }
   assert.ok(ai.getCurrentTools(messages).some(tool => tool.name === "bash"));
 }, { stockPrompt: true });
+
+withSession("every two tool rounds prompts once, counting parallel tools together", async ({ session, script, requests }) => {
+  script((_request, n) => n <= 3 ? { calls: [bash(`a${n}`, "true"), bash(`b${n}`, "true")] } : { text: "Done" });
+  await session.prompt("Use the tools");
+  assert.deepEqual(requests.map(r => ai.getCurrentSystemPrompt(r.messages).includes("what changed over the last 2 tool rounds")), [false, false, true, false]);
+}, { config: { toolTurnInterval: 2 } });
 
 withSession("threshold asks once above the fixed limit, without a call of its own", async ({ session, requests }) => {
   await session.prompt("First");
@@ -183,9 +189,19 @@ withSession("threshold asks once above the fixed limit, without a call of its ow
   await session.prompt("Third");
   await session.prompt("Fourth");
   assert.equal(requests.length, 4);
-  const prompted = requests.filter(request => ai.getCurrentSystemPrompt(request.messages).includes("Review the full transcript and edit only if useful"));
+  const prompted = requests.filter(request => ai.getCurrentSystemPrompt(request.messages).includes("Review the full transcript for room to continue"));
   assert.equal(prompted.length, 1);
 }, { config: { cadence: "threshold", thresholdTokens: 10 } });
+
+withSession("when both reviews are due the full review wins and resets the tool interval", async ({ session, requests, script }) => {
+  script((_request, n) => n <= 3 ? { calls: [bash(`r${n}`, "true")] } : { text: "Done" });
+  await session.prompt("Use the tools");
+  const prompts = requests.map(r => ai.getCurrentSystemPrompt(r.messages));
+  const full = prompts.findIndex(prompt => prompt.includes("Review the full transcript for room to continue"));
+  assert.ok(full >= 0 && full < prompts.length - 1);
+  assert.doesNotMatch(prompts[full], /what changed over the last tool round/);
+  assert.match(prompts[full + 1], /what changed over the last tool round/);
+}, { config: { cadence: "either", thresholdTokens: 10, toolTurnInterval: 1 } });
 
 withSession("selects from ctx.model and leaves accepted history in Pi", async ({ session, script, requests, modelRuntime }) => {
   script((_req, n) => ({ text: n === 1 ? retained : "Done" }));

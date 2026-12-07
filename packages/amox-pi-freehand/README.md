@@ -30,8 +30,10 @@ Open `/freehand` for the current model's settings. Try `/freehand ask` to review
 | `ask` | Review proposed changes to history before they apply. RPC, print and JSON sessions keep originals. |
 | `on` | Apply valid edits automatically at a completed turn boundary. |
 
-- **每工具轮自主整理** (`perToolTurn`, default) prompts the model to consider stale context after each completed turn with tool results. The model can leave the history alone.
+- **Every N tool rounds** (`perToolTurn`, default) asks what recent work made obsolete. Set `toolTurnInterval` to a positive integer globally or in a model rule. The default is 1. Parallel tools in one turn count once.
 - **达到阈值后完整梳理** (`threshold`) prompts the model to review the full transcript when Pi reports context usage at or above the threshold, which defaults to 12,000 tokens. The prompt can trigger again after usage drops below the threshold.
+
+With `cadence: "either"`, both triggers apply. A full transcript review takes priority and restarts the interval. Both reminders ride on the next regular model request.
 
 Freehand has no billing feature. It uses the current Pi model and credentials, and model requests including `/freehand-tidy` can incur ordinary provider charges.
 

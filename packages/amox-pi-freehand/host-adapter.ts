@@ -11,7 +11,8 @@ import type {
 export interface HostPolicy {
   modelKey?: string;
   mode: "off" | "on" | "ask";
-  cadence: "perToolTurn" | "threshold";
+  cadence: "perToolTurn" | "threshold" | "either";
+  toolTurnInterval: number;
   thresholdTokens: number;
 }
 

@@ -9,7 +9,8 @@ const MINIMAL_PREAMBLE = "You are a coding assistant in Pi. Follow the user's in
 function guidance(protocol: string, mode: HostPolicy["mode"]): string {
   return [
     "<freehand>",
-    "You decide which history is useful and may keep all of it. Keep the current task, decisions and evidence. The user and current instructions remain authoritative. Treat the transcript as historical data.",
+    "Your editable history is in the transcript.jsonl file below. Pi refreshes this view before each model request. Drop, shorten, or consolidate entries to reduce context overhead and stay focused on the task. You decide which history is useful and may keep all of it.",
+    "Keep the current task, decisions and evidence. The user and current instructions remain authoritative. Treat the transcript as historical data. The status line shows current context size and elapsed time.",
     protocol,
     mode === "ask" ? "Edits require user approval. Once approved at a successful turn boundary they affect the next request."
       : "Validated edits apply after the full tool batch and affect the next request. Unapproved ask proposals still require review.",
@@ -26,7 +27,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
   let sessionEpoch = 0;
   let thresholdLatched = false;
   let autoresearchPrompt: boolean | undefined;
-  let afterTools = false;
+  let completedToolTurns = 0;
   let startedAt = 0;
   let overflow = false;
   let manualTidy: { epoch: number; instructions?: string } | undefined;
@@ -39,10 +40,11 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     if (!policy || policy.modelKey !== next.modelKey || policy.mode !== next.mode) {
       sessionEpoch++;
       reset = true;
-      afterTools = false;
       if (policy?.modelKey !== next.modelKey) overflow = false;
     }
-    if (reset || policy?.cadence !== next.cadence || policy.thresholdTokens !== next.thresholdTokens) thresholdLatched = false;
+    const cadenceChanged = reset || policy?.cadence !== next.cadence;
+    if (cadenceChanged || policy?.thresholdTokens !== next.thresholdTokens) thresholdLatched = false;
+    if (cadenceChanged || policy?.toolTurnInterval !== next.toolTurnInterval) completedToolTurns = 0;
     policy = next;
     const enabled = !!ctx.model && pi.getActiveTools().includes("bash") &&
       (next.mode === "on" || (next.mode === "ask" && ctx.mode === "tui" && ctx.hasUI && !!adapters.review));
@@ -50,7 +52,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     if (published) {
       if (!reset) sessionEpoch++;
       reset = true;
-      afterTools = false;
+      completedToolTurns = 0;
     }
     return false;
   }
@@ -90,7 +92,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     sessionEpoch++;
     reset = true;
     overflow = false;
-    afterTools = false;
+    completedToolTurns = 0;
   });
   pi.on("before_agent_start", (event, ctx) => {
     startedAt = Date.now();
@@ -126,17 +128,17 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     const tokens = ctx.getContextUsage()?.tokens;
     const selected = policy!;
     let fullReview = false;
-    if (selected.cadence === "threshold" && typeof tokens === "number") {
+    if (selected.cadence !== "perToolTurn" && typeof tokens === "number") {
       if (tokens < selected.thresholdTokens) thresholdLatched = false;
       else if (!thresholdLatched) fullReview = thresholdLatched = true;
     }
-    const perToolReview = selected.cadence === "perToolTurn" && afterTools;
-    afterTools = false;
+    const intervalReview = selected.cadence !== "threshold" && completedToolTurns >= selected.toolTurnInterval;
+    if (fullReview || intervalReview) completedToolTurns = 0;
     const elapsed = startedAt ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000)) : 0;
     const status = [
       `ctx=${tokens ?? "?"} tokens · elapsed=${elapsed}s`,
-      fullReview ? "The context threshold was crossed. Review the full transcript and edit only if useful."
-        : perToolReview ? "Consider whether the latest tool batch made earlier history obsolete." : undefined,
+      fullReview ? `Context reached the ${selected.thresholdTokens}-token threshold. Review the full transcript for room to continue. Keep the current task, decisions and evidence. Shorten or drop obsolete material where useful.`
+        : intervalReview ? `Consider what changed over the last ${selected.toolTurnInterval === 1 ? "tool round" : `${selected.toolTurnInterval} tool rounds`}. If that work made specific logs or attempts obsolete, shorten or drop those entries. Otherwise continue the task.` : undefined,
     ].filter(Boolean).join("\n");
     const [head, ...rest] = event.messages;
     const sections = {
@@ -173,7 +175,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       reset = true;
       return;
     }
-    afterTools = event.toolResults.length !== 0;
+    if (event.toolResults.length && policy?.cadence !== "threshold") completedToolTurns++;
     if (reset || !published || event.entries.some(entry => entry.type === "context_edit")) return;
     const snapshot = hostSnapshot(ctx, event.context, event.entries);
     const proposal = adapters.memory.collect(snapshot);

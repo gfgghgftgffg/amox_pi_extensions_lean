@@ -60,6 +60,7 @@ Switch models using Pi's model picker. Switching clears the temporary choice and
 ## Review and compatibility
 
 - `/freehand status` shows the model, effective settings and reason. `/freehand review` opens pending items. View the original, keep it, drop it from future context, or shorten it with an editable replacement. Cancel to keep all originals.
-- `/freehand-tidy [focus]` asks the current model to review the full editable transcript. Use it in an idle session, including short sessions where Pi's `/compact` may return before Freehand can handle it.
+- `/freehand-tidy [focus]` asks the current model to review the full editable transcript in an idle session. Pi prepares `/compact` before notifying extensions. If Pi finds enough history to compact, Freehand can redirect the request to the current task model. Use `/freehand-tidy` directly for short histories.
 - While active, Freehand takes over automatic compaction. At context overflow, switch to a larger-context model or run `/freehand-recover [focus]` for one native Pi compaction, then retry.
-- Freehand is inactive in marked Pi subagent children and yields to Autoresearch while it owns the session loop, including while paused. Freehand rebuilds its transcript when it resumes. Freehand also stays inactive when Pi's `bash` tool is unavailable in the session.
+- Freehand yields while Autoresearch runs its experiment loop and rebuilds the transcript when the loop pauses or stops. Freehand is inactive in marked Pi subagent children and in sessions without Pi's `bash` tool.
+- Freehand adds guidance alongside custom system prompt prefixes, `AGENTS.md`, skills, extension sections, and existing tools. If an extension sets an exact `forceSystemPrompt`, Pi applies that override after Freehand's guidance hook and sends the exact prompt.

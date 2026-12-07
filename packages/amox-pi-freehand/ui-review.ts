@@ -7,10 +7,11 @@ export interface FreehandReviewItem {
   originalText: string;
   proposedText?: string;
   path?: string;
+  restoreOnly?: boolean;
 }
 
 export type FreehandReviewDecision =
-  | { id: string; action: "keep" | "drop" }
+  | { id: string; action: "keep" | "drop" | "restore" }
   | { id: string; action: "shorten"; replacement: string };
 
 type ReviewContext = Pick<ExtensionContext, "mode" | "hasUI" | "signal"> & {
@@ -45,18 +46,21 @@ export async function reviewFreehandItems(
     const index = labels.indexOf(selected);
     if (index === -1) return keep;
 
-    const { id, label, path, originalText, proposedText } = items[index];
+    const { id, label, path, originalText, proposedText, restoreOnly } = items[index];
     const title = displayLabel(label);
     const where = path ? `\nPath: ${displayLabel(path)}` : "";
     const current = decisions[index];
-    const choice = await ctx.ui.select(`Review ${title}${where}`, [
-      "View original", "Keep original", "Drop from context", "Shorten with editable replacement", "Back",
-    ], dialog);
+    const actions = restoreOnly
+      ? ["View original", "Skip restore", "Restore original", "Back"]
+      : ["View original", "Keep original", "Drop from context", "Shorten with editable replacement", "Back"];
+    const choice = await ctx.ui.select(`Review ${title}${where}`, actions, dialog);
     if (ctx.signal?.aborted) return keep;
     if (choice === "View original") {
       await ctx.ui.editor(`Original · ${title} (changes discarded)`, terminalText(originalText));
-    } else if (choice === "Keep original") {
+    } else if (choice === "Keep original" || choice === "Skip restore") {
       decisions[index] = { id, action: "keep" };
+    } else if (choice === "Restore original") {
+      decisions[index] = { id, action: "restore" };
     } else if (choice === "Drop from context") {
       decisions[index] = { id, action: "drop" };
     } else if (choice === "Shorten with editable replacement") {

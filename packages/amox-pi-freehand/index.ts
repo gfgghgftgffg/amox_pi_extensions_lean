@@ -96,6 +96,7 @@ export default function freehand(pi: ExtensionAPI): void {
         label: `${row?.role ?? "entry"} ${edit.id} · proposed ${edit.op}`,
         originalText: originalText(memory.recall(session, edit.id)),
         proposedText: "text" in edit ? edit.text : undefined,
+        restoreOnly: edit.op === "restore",
         path: row?.original ? join(dirname(view.transcriptPath), row.original) : undefined,
       };
     }));

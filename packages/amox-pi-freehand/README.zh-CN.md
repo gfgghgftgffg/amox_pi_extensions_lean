@@ -60,6 +60,7 @@ Freehand 不提供计费功能，沿用 Pi 当前模型与凭据。包括 `/free
 ## 审阅与兼容性
 
 - `/freehand status` 显示当前模型、生效设置及原因。`/freehand review` 打开待审阅项，可查看原文、保留原文、从后续上下文移除，或编辑并应用缩短后的替换文本。取消则保留全部原文。
-- `/freehand-tidy [focus]` 在空闲时请当前模型完整梳理记录，可附上关注点。记录较短时，Pi 的 `/compact` 可能在 Freehand 介入前返回，此时可直接运行该命令。
+- `/freehand-tidy [focus]` 在空闲时请当前模型完整梳理记录，可附上关注点。Pi 会先为 `/compact` 准备压缩，再通知扩展。如果记录足够长，Freehand 可将请求转给当前任务模型。记录较短时，请直接运行 `/freehand-tidy`。
 - Freehand 生效时接管自动压缩。遇到上下文溢出，可切换更大上下文的模型，或显式运行一次 `/freehand-recover [focus]` 调用 Pi 原生压缩，然后重试。
-- 标记为 Pi 子代理的会话禁用 Freehand。Autoresearch 接管实验循环时优先运行，即使实验已暂停。Freehand 恢复时会重建记录。当前会话的 Pi `bash` 工具不可用时，Freehand 不启动。
+- Autoresearch 的实验循环运行时，Freehand 让出上下文管理。实验循环暂停或停止后，Freehand 会重建记录。标记为 Pi 子代理或没有可用 Pi `bash` 工具的会话禁用 Freehand。
+- Freehand 的提示与自定义系统提示前缀、`AGENTS.md`、技能、扩展提示段及现有工具一同保留。若扩展通过 `forceSystemPrompt` 指定完整提示，Pi 会在 Freehand 的钩子之后应用覆盖，按原样发送指定的提示。

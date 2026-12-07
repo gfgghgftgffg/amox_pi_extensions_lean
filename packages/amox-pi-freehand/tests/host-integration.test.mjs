@@ -89,12 +89,13 @@ function withSession(title, fn, options = {}) {
       };
       session.agent.streamFunction = streamFunction;
       modelRuntime.streamSimple = streamFunction;
-      const uiContext = new Proxy({
+      const uiContext = {
         notify: text => notices.push(text),
-        select: (title, items) => reviewChoice(title, items),
-        editor: (_title, text) => text,
-      }, { get: (obj, key) => obj[key] ?? (() => undefined) });
-      await session.bindExtensions({ mode: options.mode ?? "print", uiContext });
+        select: async (title, items) => reviewChoice(title, items),
+        editor: async (_title, text) => text,
+        setStatus: () => {},
+      };
+      await session.bindExtensions({ mode: options.mode ?? "print", uiContext, onError: error => notices.push(error.error) });
       await fn({ session, modelRuntime, requests, notices, isolated, pi,
         script(fn) { respond = fn; }, review(fn) { reviewChoice = fn; },
       });
@@ -192,6 +193,55 @@ withSession("ask edits require approval even if the selected model switches to o
   assert.ok(!session.sessionManager.getBranch().some(entry => entry.type === "context_edit"));
   assert.match(JSON.stringify(requests.at(-1).messages), /source evidence from the first turn/);
 }, { mode: "tui", config: { defaultMode: "on", rules: [{ match: `openai/${primary}`, mode: "ask" }] } });
+
+withSession("ask review restores an omitted user message with its original image", async ({ session, requests, script, review, notices }) => {
+  const image = { type: "image", mimeType: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR2kAAAAASUVORK5CYII=" };
+  const originalId = session.sessionManager.appendMessage({ role: "user", timestamp: Date.now(),
+    content: [{ type: "text", text: "Original image" }, image] });
+  await session.prompt("Establish current context");
+  const original = session.sessionManager.getEntry(originalId);
+  const persistedImage = original.message.content.find(block => block.type === "image");
+  assert.deepEqual(persistedImage, image);
+  const propose = (request, op) => {
+    const path = transcriptPath(request);
+    const [header, ...rows] = readFileSync(path, "utf8").trimEnd().split("\n").map(JSON.parse);
+    const row = rows.find(row => row.id === original.id);
+    assert.equal(row.state, op === "restore" ? "dropped" : "visible");
+    const line = JSON.stringify({ type: "proposal", id: `${op}-image`, scope: header.scope,
+      edits: [{ id: row.id, rev: row.rev, op }] });
+    return bash(`${op}-image`, `printf '%s\\n' '${line}' >> '${path}'`);
+  };
+  function choose(action) {
+    let selections = 0;
+    review((_title, choices) => {
+      selections++;
+      if (selections === 1) return choices[0];
+      if (selections === 3) return "Apply review choices";
+      assert.ok(choices.includes(action));
+      if (action === "Restore original") {
+        assert.ok(choices.includes("Skip restore"));
+        assert.ok(!choices.includes("Shorten with editable replacement"));
+      }
+      return action;
+    });
+  }
+  choose("Drop from context");
+  script((request, n) => n === 2 ? { calls: [propose(request, "drop")] } : { text: "Done" });
+  await session.prompt("Omit earlier image");
+  assert.equal(requests.length, 3);
+  assert.ok(session.sessionManager.getBranch().some(entry => entry.type === "context_edit" && entry.targetId === originalId && entry.replacement === null), notices.join("\n"));
+  assert.ok(!requests.at(-1).messages.some(message => Array.isArray(message.content) && message.content.some(block => block.type === "image")));
+  choose("Restore original");
+  script((request, n) => n === 4 ? { calls: [propose(request, "restore")] } : { text: "Done" });
+  await session.prompt("Recall earlier image");
+  assert.equal(requests.length, 5);
+  const restored = requests.at(-1).messages.flatMap(message => Array.isArray(message.content) ? message.content : []).find(block => block.type === "image");
+  assert.deepEqual(restored, persistedImage);
+  const edits = session.sessionManager.getBranch().filter(entry => entry.type === "context_edit" && entry.targetId === original.id);
+  assert.equal(edits.length, 2);
+  assert.equal(edits[0].replacement, null);
+  assert.deepEqual(edits[1].replacement.content, original.message.content);
+}, { mode: "tui", config: { defaultMode: "ask" } });
 
 for (const [name, options] of [["disabled", { config: { defaultMode: "off" } }], ["ask without TUI", { config: { defaultMode: "ask" } }], ["delegated child", { child: true }]]) {
   withSession(`${name} does not add model guidance or write memory`, async ({ session, requests, isolated }) => {

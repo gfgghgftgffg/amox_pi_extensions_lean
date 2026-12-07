@@ -12,7 +12,7 @@ The repository contains eight independent extension packages, and the [Release w
 
 ## Trusted Publisher Configuration
 
-Configure a separate npm Trusted Publisher connection for each package.
+The `@gfgghgftgffg/amox-pi-freehand` preview is distributed from its GitHub branch. Configure npm Trusted Publisher connections for the release packages listed below.
 
 - `@gfgghgftgffg/pi-web-access-lean`
 - `@gfgghgftgffg/rpiv-todo-lean`
@@ -20,7 +20,6 @@ Configure a separate npm Trusted Publisher connection for each package.
 - `@gfgghgftgffg/pi-goal-x-lean`
 - `@gfgghgftgffg/amox-pi-sync`
 - `@gfgghgftgffg/amox-high-level`
-- `@gfgghgftgffg/amox-pi-freehand`
 - `@gfgghgftgffg/pi-task-router-lean`
 
 | Setting | Required Value |

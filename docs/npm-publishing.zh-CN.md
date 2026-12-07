@@ -12,7 +12,7 @@
 
 ## OIDC Trusted Publisher 配置
 
-请在 npm 上为各扩展包分别配置 Trusted Publisher 连接。
+`@gfgghgftgffg/amox-pi-freehand` 预览版通过 GitHub 分支分发。在 npm 上为以下正式发版的包分别配置 Trusted Publisher 连接。
 
 - `@gfgghgftgffg/pi-web-access-lean`
 - `@gfgghgftgffg/rpiv-todo-lean`
@@ -20,7 +20,6 @@
 - `@gfgghgftgffg/pi-goal-x-lean`
 - `@gfgghgftgffg/amox-pi-sync`
 - `@gfgghgftgffg/amox-high-level`
-- `@gfgghgftgffg/amox-pi-freehand`
 - `@gfgghgftgffg/pi-task-router-lean`
 
 | 配置项 | 必填值 |

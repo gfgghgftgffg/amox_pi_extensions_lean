@@ -160,8 +160,9 @@ test("public docs describe local Pi, reviewed npm publication and independent in
   assert.match(scheduler, /同一.*候选/); assert.match(scheduler, /固定主机自动合并/);
   assert.match(maintenance, /再按 head SHA 发送一次请求/);
   for (const entry of JSON.parse(read("maintenance/manifest.json")).packages) {
+    const githubPreview = entry.id === "amox-pi-freehand";
     for (const doc of [english, readme]) {
-      assert.ok(doc.includes(`pi install npm:${entry.packageName}`));
+      assert.equal(doc.includes(`pi install npm:${entry.packageName}`), !githubPreview);
       assert.doesNotMatch(doc, /source[- ]preview|源码预览/);
     }
     assert.ok(english.includes(`node scripts/install-extension.mjs ${entry.id}`));
@@ -170,7 +171,9 @@ test("public docs describe local Pi, reviewed npm publication and independent in
     for (const file of ["README.md", "README.zh-CN.md"]) {
       const doc = read(`${entry.path}/${file}`); assert.doesNotMatch(doc, /pi install git:|phase 1/);
       assert.ok(doc.includes(`node scripts/install-extension.mjs ${entry.id}`));
-      assert.ok(doc.includes(`pi install npm:${entry.packageName}`)); assert.ok(doc.includes("pi update --extensions"));
+      assert.equal(doc.includes(`pi install npm:${entry.packageName}`), !githubPreview);
+      if (githubPreview) assert.match(doc, /git clone --branch freehand-host --single-branch https:\/\/github\.com\/gfgghgftgffg\/amox_pi_extensions_lean\.git/);
+      else assert.ok(doc.includes("pi update --extensions"));
       assert.doesNotMatch(doc, /source[- ]preview|源码预览/);
       assert.doesNotMatch(doc, /^#{1,6} .*?(?:reviewed upgrade|previous upgrade|lean-author review|upgrade history|change ?log|release notes|本次审查|历史审查|作者审查|已审核升级|升级历史|更新日志)/im);
       assert.match(doc, /\[MAINTENANCE\.md\]\(MAINTENANCE\.md\)/);

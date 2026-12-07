@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -7,7 +6,7 @@ import test from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { createJiti } from "jiti";
 
-const { FreehandMemory, memoryPrompt, memoryShellProtocol } = await createJiti(import.meta.url).import("../memory.ts");
+const { FreehandMemory, memoryPrompt } = await createJiti(import.meta.url).import("../memory.ts");
 
 const zeroUsage = {
   input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
@@ -57,14 +56,12 @@ test("shell proposal, persisted per-entry review, native application, media reca
   const view = memory.sync(session);
   const original = session.getEntry(first);
   const batch = proposal(view, "review-1", edit(view, first, "summary", "draft summary"), edit(view, second, "drop"));
-  const instructions = memoryShellProtocol(view);
-  const [, open, , close] = instructions.edit.split("\n");
-  const command = [open, JSON.stringify(batch), close].join("\n");
-  execFileSync("sh", ["-c", command]);
-  assert.match(memoryPrompt(view), /base64 -d/);
+  write(view, batch);
+  assert.ok(memoryPrompt(view).includes(JSON.stringify(view.transcriptPath)));
+  assert.doesNotMatch(memoryPrompt(view), /base64|\bjq\b|cat >>/);
   assert.equal(readFileSync(view.transcriptPath, "utf8").includes(image.data), false);
-  const recallCommand = instructions.recall.split("\n")[0].split("for example: ")[1].replace("ENTRY_ID", first);
-  assert.deepEqual(JSON.parse(execFileSync("sh", ["-c", recallCommand], { encoding: "utf8" })), original);
+  const originalPath = join(dirname(view.transcriptPath), row(view, first).original);
+  assert.deepEqual(JSON.parse(readFileSync(originalPath, "utf8")), original);
   assert.deepEqual(memory.sync(session).pending, batch);
   const resumed = new FreehandMemory(dir);
   assert.deepEqual(resumed.sync(session).pending, batch);

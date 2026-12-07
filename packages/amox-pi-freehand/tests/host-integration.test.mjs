@@ -124,7 +124,8 @@ function withSession(title, fn, options = {}) {
 }
 
 function transcriptPath(request) {
-  return ai.getCurrentSystemPrompt(request.messages).match(/(?:cat --|read) '([^']+transcript\.jsonl)'/)?.[1];
+  const encoded = ai.getCurrentSystemPrompt(request.messages).match(/^Transcript file: (.+)$/m)?.[1];
+  return encoded && JSON.parse(encoded);
 }
 function bash(id, command) { return { type: "toolCall", id, name: "bash", arguments: { command } }; }
 function writeProposal(snapshot, text = compacted, id = "shorten-evidence") {
@@ -171,11 +172,34 @@ withSession("the default prompt is minimal and preserves tools, project, skills 
   const prompt = ai.getCurrentSystemPrompt(messages);
   assert.match(prompt, /^You are a coding assistant in Pi\./);
   assert.doesNotMatch(prompt, /Pi documentation \(read only|Additional tools may be available/);
-  for (const text of ["Local project guide marker", "Skill catalog marker", "Extension section marker", "Extension rule marker", "editable history is in the transcript.jsonl", "reduce context overhead and stay focused", "may keep all of it", "FREEHAND_PROPOSAL"]) {
+  for (const text of ["Local project guide marker", "Skill catalog marker", "Extension section marker", "Extension rule marker", "editable history is in the transcript.jsonl", "reduce context overhead and stay focused", "may keep all of it", '"type":"proposal"']) {
     assert.ok(prompt.includes(text), text);
   }
   assert.ok(ai.getCurrentTools(messages).some(tool => tool.name === "bash"));
 }, { stockPrompt: true });
+
+withSession("native Pi read and edit can manage history with bash deselected", async ({ session, pi, requests, script }) => {
+  pi.setActiveTools(["read", "edit"]);
+  script(() => ({ text: retained }));
+  await session.prompt("Keep this evidence");
+  script((request, n) => {
+    const path = transcriptPath(request);
+    assert.ok(path);
+    if (n === 2) return { calls: [{ type: "toolCall", id: "read-file", name: "read", arguments: { path } }] };
+    if (n === 3) {
+      const lines = readFileSync(path, "utf8").trimEnd().split("\n");
+      const { scope } = JSON.parse(lines[0]);
+      const target = lines.map(JSON.parse).find(row => row.preview === retained);
+      const proposal = JSON.stringify({ type: "proposal", id: "native-edit", scope, edits: [{ id: target.id, rev: target.rev, op: "replace", text: compacted }] });
+      const last = lines.at(-1);
+      return { calls: [{ type: "toolCall", id: "append-proposal", name: "edit", arguments: { path, edits: [{ oldText: last, newText: last + "\n" + proposal }] } }] };
+    }
+    return { text: "Done" };
+  });
+  await session.prompt("Use the native tools");
+  assert.deepEqual(ai.getCurrentTools(requests.at(-1).messages).map(t => t.name).sort(), ["edit", "read"]);
+  assert.ok(session.sessionManager.getBranch().some(e => e.type === "context_edit" && JSON.stringify(e.replacement).includes(compacted)));
+});
 
 withSession("every two tool rounds prompts once, counting parallel tools together", async ({ session, script, requests }) => {
   script((_request, n) => n <= 3 ? { calls: [bash(`a${n}`, "true"), bash(`b${n}`, "true")] } : { text: "Done" });
@@ -352,13 +376,21 @@ withSession("local recovery applies a shell edit before the next provider reques
   await session.prompt("/freehand-recover");
   assert.equal(requests.length, 2);
   assert.ok(notices.some(notice => notice?.includes("recovery is ready")), notices.join("\n"));
+  await session.prompt("Still too large on the first retry");
+  assert.equal(requests.length, 3);
+  const retriedRows = readFileSync(path, "utf8").trimEnd().split("\n").map(JSON.parse);
+  assert.ok(retriedRows.some(row => row.status === "rejected" && row.reason?.includes("still exceeded")));
+  const shorter = { ...proposal, id: "second-human-recovery" };
+  writeFileSync(path, `${JSON.stringify(shorter)}\n`, { flag: "a" });
+  await session.prompt("/freehand-recover");
+  assert.equal(requests.length, 3);
   script(request => {
     const context = JSON.stringify(request.messages);
     return context.includes(retained) || !context.includes(compacted)
       ? { error: "maximum context length exceeded" } : { text: "Recovered" };
   });
   await session.prompt("Retry original request");
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 4);
   assert.equal(session.messages.at(-1).stopReason, "stop", notices.join("\n"));
   const recoveredBranch = session.sessionManager.getBranch();
   assert.ok(recoveredBranch.some(entry => entry.type === "context_edit" && entry.targetId === proposal.edits[0].id));

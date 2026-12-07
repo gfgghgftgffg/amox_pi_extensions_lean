@@ -4,7 +4,7 @@ import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-wor
 import { createFreehandModelChoice, defaultFreehandConfig, freehandConfigPath, loadFreehandConfig, saveFreehandConfig } from "./config.ts";
 import { hostSnapshot, isDelegated, type HostSnapshot } from "./host-adapter.ts";
 import { installFreehandHost } from "./host-lifecycle.ts";
-import { FreehandMemory, memoryShellProtocol, type MemoryAdjustment, type MemoryView } from "./memory.ts";
+import { FreehandMemory, memoryPrompt, type MemoryAdjustment, type MemoryView } from "./memory.ts";
 import { createFreehandUI, FREEHAND_SHORTCUT, reviewFreehandItems } from "./ui.ts";
 
 export { installFreehandHost } from "./host-lifecycle.ts";
@@ -131,8 +131,7 @@ export default function freehand(pi: ExtensionAPI): void {
     memory: {
       publish(snapshot) {
         const view = synchronize(snapshot);
-        const { read, edit, recall } = memoryShellProtocol(view);
-        return { path: view.transcriptPath, protocol: [read, edit, recall].join("\n") };
+        return { path: view.transcriptPath, protocol: memoryPrompt(view) };
       },
       collect(snapshot) {
         const view = synchronize(snapshot);
@@ -179,6 +178,12 @@ export default function freehand(pi: ExtensionAPI): void {
         synchronize(snapshot);
         ctx.ui.notify(`Freehand recovery is ready. Retry your request.`, "info");
         return true;
+      },
+      rejectOverflowedRecovery(snapshot) {
+        const view = synchronize(snapshot);
+        if (view.recovering && view.approved?.id === view.recovering) {
+          memory.reject(snapshot.ctx.sessionManager, view.recovering, "The reduced request still exceeded the model window. Submit a new, shorter proposal.");
+        }
       },
       recoverContext(snapshot, messages) {
         const drafts = memory.recoveryDrafts(snapshot.ctx.sessionManager, memoryOptions(snapshot));

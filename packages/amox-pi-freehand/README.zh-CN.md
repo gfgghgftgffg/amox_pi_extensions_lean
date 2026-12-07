@@ -2,11 +2,11 @@
 
 [English](README.md)
 
-Freehand 让 Pi 当前选中的模型在工作过程中整理自身上下文，缩短或移除过时的历史内容。它通过 Pi 自带的 `bash` 工具提交方案，将生效的改动记录为会话上下文编辑。原始会话条目仍可查看和召回。
+Freehand 让 Pi 当前选中的模型在工作过程中整理自身上下文，缩短或移除过时的历史内容。它通过当前可用的 Pi 工具提交方案，将生效的改动记录为会话上下文编辑。原始会话条目仍可查看和召回。
 
 ## 安装
 
-需 Pi 1.8.0 或以上、Node.js 22.19.0 或以上，以及可用的 Pi `bash` 工具。在本仓库的本地检出中可单独安装 Freehand。
+需 Pi 1.8.0 或以上、Node.js 22.19.0 或以上，以及可用的 shell 或 `read` 和 `edit` 工具组合。在本仓库的本地检出中可单独安装 Freehand。
 
 ```sh
 node scripts/install-extension.mjs amox-pi-freehand
@@ -63,6 +63,6 @@ Freehand 不提供计费功能，沿用 Pi 当前模型与凭据。包括 `/free
 
 - `/freehand status` 显示当前模型的生效设置。Freehand 启用时，可用 `/freehand review` 打开待审阅方案。`ask` 模式提交的方案保留在原分支上。切换模型或模式、退出审阅或恢复会话后，方案仍待审阅。即使切到 `on` 也要明确批准，应用前还会检查条目版本。
 - `/freehand-tidy [focus]` 在空闲时请当前模型完整梳理记录，可附上关注点。Pi 会先为 `/compact` 准备压缩，再通知扩展。如果记录足够长，Freehand 可将请求转给当前任务模型。记录较短时，请直接运行 `/freehand-tidy`。
-- 上下文溢出时，打开报错给出的记录路径，追加一行 JSON 方案。使用文件头的 `scope`、新的方案 `id` 和目标条目的 `id`、`rev`。可用 `drop` 省略过时条目，或用 `replace` 提供更短的 `text`。如果已有方案，请先用 `/freehand review` 处理。运行 `/freehand-recover` 后重试原请求。恢复命令遵循审阅要求，在本地准备编辑，不调用模型。重试时 Pi 发送精简后的历史，并在一轮成功完成后保存编辑。也可切换到上下文窗口更大的模型。
-- Autoresearch 的实验循环运行时，Freehand 让出上下文管理。实验循环暂停或停止后，Freehand 会重建记录。标记为 Pi 子代理或没有可用 Pi `bash` 工具的会话禁用 Freehand。
+- 上下文溢出时，打开报错给出的记录路径，追加一行 JSON 方案。使用文件头的 `scope`、新的方案 `id` 和目标条目的 `id`、`rev`。可用 `drop` 省略过时条目，或用 `replace` 提供更短的 `text`。如果已有方案，请先用 `/freehand review` 处理。运行 `/freehand-recover` 后重试原请求。恢复命令遵循审阅要求，在本地准备编辑，不调用模型。重试时 Pi 发送精简后的历史，并在一轮成功完成后保存编辑。若重试仍然超窗，Freehand 将这批方案记为拒绝。你可以提交一批足以缩短原历史的新方案，也可以切换到窗口更大的模型。
+- Autoresearch 的实验循环运行时，Freehand 让出上下文管理。实验循环暂停或停止后，Freehand 会重建记录。标记为 Pi 子代理的会话禁用 Freehand。普通会话可用 `read` 和 `edit`，也可用 `bash` 或 `powershell` 读写同一份 JSONL。缺少这些工具组合时 Freehand 会让出上下文管理。要找回图片，可通过 `restore` 恢复含图片的原消息。
 - Freehand 启用时以简短前言替代 Pi 的默认说明，并保留自定义系统提示前缀、`AGENTS.md`、技能、扩展指导和现有工具。模型可自行决定保留全部仍有用的条目。若扩展通过 `forceSystemPrompt` 指定完整提示，Pi 会在 Freehand 的钩子之后应用覆盖，按原样发送指定的提示。

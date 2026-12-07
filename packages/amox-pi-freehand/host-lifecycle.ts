@@ -3,7 +3,7 @@ import type { BeforeAgentStartEvent, ExtensionContext } from "@earendil-works/pi
 import { autoresearchOwnsLoop } from "./host-autoresearch.ts";
 import { hostSnapshot, isDelegated, type HostExtension, type HostPolicy } from "./host-adapter.ts";
 
-const TIDY = "Review the entire Freehand transcript. Keep all history if it remains useful, or edit obsolete material with bash. Briefly report any changes.";
+const TIDY = "Review the entire Freehand transcript. Keep all history if it remains useful, or use the available tools to edit obsolete material. Briefly report any changes.";
 const MINIMAL_PREAMBLE = "You are a coding assistant in Pi. Follow the user's instructions and use the available tools for the task.";
 
 function guidance(protocol: string, mode: HostPolicy["mode"]): string {
@@ -46,7 +46,9 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     if (cadenceChanged || policy?.thresholdTokens !== next.thresholdTokens) thresholdLatched = false;
     if (cadenceChanged || policy?.toolTurnInterval !== next.toolTurnInterval) completedToolTurns = 0;
     policy = next;
-    const enabled = !!ctx.model && pi.getActiveTools().includes("bash") &&
+    const tools = pi.getActiveTools();
+    const canEditTranscript = tools.includes("bash") || tools.includes("powershell") || (tools.includes("read") && tools.includes("edit"));
+    const enabled = !!ctx.model && canEditTranscript &&
       (next.mode === "on" || (next.mode === "ask" && ctx.mode === "tui" && ctx.hasUI && !!adapters.review));
     if (enabled && !autoresearchOwnsLoop(pi, ctx, autoresearchPrompt)) return true;
     if (published) {
@@ -165,7 +167,8 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
   pi.on("turn_end", async (event, ctx) => {
     if (!active(ctx)) return;
     if (event.message.role === "assistant" && event.message.stopReason === "error" && isContextOverflow(event.message)) {
-      if (!overflow) reportOverflow(ctx);
+      if (recoveryApplied) adapters.memory.rejectOverflowedRecovery(hostSnapshot(ctx));
+      if (!overflow || recoveryApplied) reportOverflow(ctx);
       return;
     }
     if (event.outcome !== "completed") return;

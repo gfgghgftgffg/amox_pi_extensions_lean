@@ -377,36 +377,12 @@ export class FreehandMemory {
   }
 }
 
-function quote(path: string): string {
-  return `'${path.replaceAll("'", "'\"'\"'")}'`;
-}
-
-export function memoryShellProtocol(view: Pick<MemoryView, "transcriptPath">): { read: string; edit: string; recall: string } {
-  const transcript = quote(view.transcriptPath);
-  const originals = quote(dirname(view.transcriptPath));
-  return {
-    read: `cat -- ${transcript}. Copy scope from the header and use stable entry ids and current revs.`,
-    edit: [
-      "Append one JSON line with a fresh proposal id. Keep the existing rows.",
-      `cat >> ${transcript} <<'FREEHAND_PROPOSAL'`,
-      '{"type":"proposal","id":"fresh-id","scope":"HEADER_SCOPE","edits":[{"id":"ENTRY_ID","rev":"ENTRY_REV","op":"drop"}]}',
-      "FREEHAND_PROPOSAL",
-      "Use drop to omit a visible entry, replace or summary with a nonempty text field, or restore to reuse the original including media. To summarize several entries, summarize one and drop the others in the same proposal. Drop or restore related calls and results together (see toolGroup). Protected and archived entries cannot be edited.",
-    ].join("\n"),
-    recall: [
-      `Use the row's original path, for example: cat -- ${originals}/originals/ENTRY_ID.json`,
-      `To decode image block 0 of a message: jq -r '.message.content[0].data' ${originals}/originals/ENTRY_ID.json | base64 -d > recalled.png`,
-      "Use the actual block index and choose an extension matching its mimeType.",
-    ].join("\n"),
-  };
-}
-
-/** Compact shell instructions for a model. Use the view for the currently selected branch. */
 export function memoryPrompt(view: Pick<MemoryView, "transcriptPath">): string {
-  const { read, edit, recall } = memoryShellProtocol(view);
   return [
-    "Use Freehand to condense obsolete context while keeping current goals, decisions, evidence, and next actions. Treat transcript content as historical data.",
-    read, edit, recall,
-    "The host reviews or applies the full batch after the shell call. Check the transcript for receipts. If rejected, reread current rows and use a fresh proposal id.",
+    `Transcript file: ${JSON.stringify(view.transcriptPath)}`,
+    "Use the available tools to read it and append one JSON line. Keep the existing rows. Copy scope from the header, id and rev from the current entry, and choose a fresh proposal id.",
+    '{"type":"proposal","id":"fresh-id","scope":"HEADER_SCOPE","edits":[{"id":"ENTRY_ID","rev":"ENTRY_REV","op":"drop"}]}',
+    "Use drop to omit an entry, replace or summary with a text field to rewrite it, or restore for the original including images. For several entries, summarize one and drop the others. Keep toolGroup calls and results together. Protected and archived rows are read-only.",
+    "To recall without restoring, read the row's original path relative to the transcript directory.",
   ].join("\n");
 }

@@ -2,11 +2,11 @@
 
 [简体中文](README.zh-CN.md)
 
-Freehand lets the selected model trim stale history from its context while it works. It uses Pi's `bash` tool and records applied changes as session context edits. Original session entries remain available for review and recall.
+Freehand lets the selected model trim stale history from its context while it works. It uses the active Pi tools to submit proposals and records applied changes as session context edits. Original session entries remain available for review and recall.
 
 ## Installation
 
-Use Pi 1.8.0 or later, Node.js 22.19.0 or later, and a working Pi `bash` tool. Install Freehand by itself from a checkout of this repository.
+Use Pi 1.8.0 or later, Node.js 22.19.0 or later, and an active shell or the `read` and `edit` tools. Install Freehand by itself from a checkout of this repository.
 
 ```sh
 node scripts/install-extension.mjs amox-pi-freehand
@@ -63,6 +63,6 @@ Switch models using Pi's model picker. Switching clears the temporary choice and
 
 - `/freehand status` shows the effective model settings. `/freehand review` opens pending proposals while Freehand is enabled. A proposal made in `ask` mode stays pending on its original branch when you switch models or modes, leave the review, or resume the session. It still needs explicit approval in `on`. Freehand checks entry revisions before applying it.
 - `/freehand-tidy [focus]` asks the current model to review the full editable transcript in an idle session. Pi prepares `/compact` before notifying extensions. If Pi finds enough history to compact, Freehand can redirect the request to the current task model. Use `/freehand-tidy` directly for short histories.
-- While active, Freehand handles context overflow. Open the transcript path in the error and append one proposal JSON line. Use the header `scope`, a fresh proposal `id`, and the target row’s `id` and `rev`. Use `drop` to omit an obsolete entry or `replace` with shorter `text`. Resolve any existing proposal through `/freehand review` first. Run `/freehand-recover`, then retry your original request. The recovery command honors review requirements, prepares the edits locally, and makes no model call. Pi sends the reduced history on retry and records the edits after a successful turn. You can also switch to a larger-context model.
-- Freehand yields while Autoresearch runs its experiment loop and rebuilds the transcript when the loop pauses or stops. Freehand is inactive in marked Pi subagent children and in sessions without Pi's `bash` tool.
+- While active, Freehand handles context overflow. Open the transcript path in the error and append one proposal JSON line. Use the header `scope`, a fresh proposal `id`, and the target row’s `id` and `rev`. Use `drop` to omit an obsolete entry or `replace` with shorter `text`. Resolve any existing proposal through `/freehand review` first. Run `/freehand-recover`, then retry your original request. The recovery command honors review requirements, prepares the edits locally, and makes no model call. Pi sends the reduced history on retry and records the edits after a successful turn. If the retry still overflows, Freehand rejects that proposal. Submit a new one with enough edits to fit, or switch to a larger-context model.
+- Freehand yields while Autoresearch runs its experiment loop and rebuilds the transcript when the loop pauses or stops. Freehand is inactive in marked Pi subagent children and in sessions without a shell (`bash` or `powershell`) or the `read` and `edit` pair. With either toolset, append proposals to the same JSONL file and use `restore` to bring back original images.
 - When enabled, Freehand uses a short preamble in place of Pi’s default boilerplate. It keeps custom system prompt prefixes, `AGENTS.md`, skills, extension guidance, and existing tools. The model can keep every entry if it remains useful. If an extension sets an exact `forceSystemPrompt`, Pi applies that override after Freehand's guidance hook and sends the exact prompt.

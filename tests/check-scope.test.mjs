@@ -23,8 +23,9 @@ test("single upstream changes select only their owner; shared code and shared de
     after.root.scripts.test = "changed";
     assert.equal(scopeFromChanges({ entries, before, after, paths: ["package.json"] }).full, true);
 
-    const docBefore = { ...structuredClone(before), "README.md": "Saved **96.0%**\n" };
-    const docAfter = structuredClone(docBefore); docAfter["README.md"] = "Saved **97.0%**\n";
+    const totalsTable = "| Upstream tool definitions | Lean tool definitions |\n| :---: | :---: |\n";
+    const docBefore = { ...structuredClone(before), "README.md": "Saved **96.0%**\n\n" + totalsTable + "| **10,000** | **400** |\n" };
+    const docAfter = { ...docBefore, "README.md": "Saved **97.0%**\n\n" + totalsTable + "| **10,100** | **303** |\n" };
     assert.equal(scopeFromChanges({ entries, before: docBefore, after: docAfter, paths: [`packages/${web}/index.ts`, "README.md"] }).full, false);
     docAfter["README.md"] += "Changed shared instructions";
     assert.equal(scopeFromChanges({ entries, before: docBefore, after: docAfter, paths: [`packages/${web}/index.ts`, "README.md"] }).full, true);

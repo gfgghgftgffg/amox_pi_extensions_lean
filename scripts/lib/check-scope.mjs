@@ -26,6 +26,12 @@ function dependencyClosure(lock, entry) {
   visit(entry.path); return seen;
 }
 
+export const rootToolTotalsRow = /(^\| (?:Upstream tool definitions \| Lean tool definitions|上游工具定义 \| Lean 工具定义) \|\r?\n\| :---: \| :---: \|\r?\n)\| \*\*[\d,]+\*\* \| \*\*[\d,]+\*\* \|$/m;
+
+function withoutRootCounts(text) {
+  return text?.replace(/\d+(?:\.\d+)?%/g, "#%").replace(rootToolTotalsRow, "$1<tool totals>");
+}
+
 // Metadata generated for a single package must not itself force a full suite.
 // Unknown/shared changes and dependencies used by multiple packages expand it.
 export function scopeFromChanges({ entries, paths, before, after }) {
@@ -38,7 +44,7 @@ export function scopeFromChanges({ entries, paths, before, after }) {
     if (owner) { ids.add(owner.id); continue; }
     if (generated.has(path)) continue;
     if (["README.md", "README.zh-CN.md"].includes(path)
-      && before[path]?.replace(/\d+(?:\.\d+)?%/g, "#%") === after[path]?.replace(/\d+(?:\.\d+)?%/g, "#%")) continue;
+      && withoutRootCounts(before[path]) === withoutRootCounts(after[path])) continue;
     expand(`shared file: ${path}`);
   }
   if (!equal(withoutVersion(before.root), withoutVersion(after.root))) expand("shared root configuration");

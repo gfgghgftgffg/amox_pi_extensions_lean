@@ -9,7 +9,13 @@
 
 [简体中文](README.zh-CN.md) • [Extensions](#extensions) • [Installation](#installation) • [Development](#development) • [Attribution](#attribution)
 
-Across the four lean packages, streamlined tool declarations reduce total registered tool contract footprint by **83.9%** (measured using the character proxy `ceil(characters / 4)`, counting all registered declarations, including those hidden from the model by Pi). For details, see the [tool-contract snapshot](maintenance/tool-contracts.json).
+Across four lean wrappers, registered tool definitions are **83.9%** smaller.
+
+| Upstream tool definitions | Lean tool definitions |
+| :---: | :---: |
+| **12,914** | **2,079** |
+
+The totals include all registered declarations, including those Pi hides from the model. The estimate uses `ceil(characters / 4)` per tool definition. [Tool-contract snapshot](maintenance/tool-contracts.json)
 
 ## Why Lean?
 

@@ -73,29 +73,51 @@ Existing cards are available through:
 
 Use `/hl-status` for the current state and actions, or `/hl-settings` to change the mode, model, thinking level, thresholds, timeout, and prompt.
 
-### Example
+### In the terminal
 
-Input:
+In this Pi session, High Level displays a four-bullet card below the full CUDA reply. The `HL` indicator in the status line opens the High Level menu when pi-starline is installed.
+
+[![Pi terminal with a full reply about CUDA, a High Level summary card below it, and the HL indicator in the status line.](https://amox.cc/images/pi/my-pi-example.png)](https://amox.cc/images/pi/my-pi-example.png)
+
+### Example with `+hl`
+
+For a documentation project, try asking Pi how its search index works and which checks have run.
 
 ```text
-We need to cut cold-start latency in the image pipeline. Compare the two caching
-approaches and recommend one, with the main trade-off. +hl
+Explain how the docs search index works, what we verified, and what still needs testing. +hl
 ```
 
-Without pi-starline, a 4-line animated waiting card appears above the editor during the summary request and clears when it finishes. Use **Waiting animation** in `/hl-settings` to turn it off:
+Here are the full reply and the card from the [project site’s documentation search example](https://amox.cc/pi/#pi-high-level).
+
+<details>
+<summary>Original reply</summary>
+
+The sample documentation project now indexes documentation at build time and stores each section’s title, heading, and URL. Search results present the page title and the matching heading, and each result links to the corresponding section anchor. The build completed successfully, and the keyboard navigation checks passed. At present, the reported results cover the build and keyboard navigation checks only.
+
+Including the section heading in each result helps distinguish multiple matches from the same page. A reader can identify which passage is relevant without opening the page first. The link to the section anchor allows the reader to move directly to that passage rather than scanning the full document.
+
+Because the index is generated data, source changes are not reflected until a fresh build runs. Editing a heading, anchor, or title in the source does not update stored entries automatically. A rebuild regenerates the section data and keeps results consistent with the current documentation.
+
+Future checks could cover duplicated headings, renamed anchors, and an empty query. Duplicated headings would test whether results remain distinguishable when section labels repeat. Renamed anchors would test whether links continue to reach the intended passage after source changes. An empty query would test the interface’s behavior when no search term is supplied. These checks are suggested and have not been reported as completed.
+
+</details>
+
+#### High Level card
+
+- The project now builds a docs index at build time storing each section’s title, heading, and URL. Results show the page title and heading and link to the section anchor.
+- Build and keyboard navigation checks passed. These are the only checks reported.
+- Headings distinguish multiple matches from the same page, and anchor links take readers to the relevant passage.
+- After changing the documentation source, run a fresh build to update the index.
+- Duplicate headings, renamed anchors, and an empty query are suggested checks that remain unverified.
+
+Use `/hl-history` to find the card across branches of the current session. Choose **Open original** to jump back to the source reply or **Regenerate** to run the summary again with your current settings.
+
+### Waiting animation
+
+Without pi-starline, the animated waiting card appears above the editor during the separate summary request and clears when it finishes. You can turn it off under **Waiting animation** in `/hl-settings`.
 
 ![High-level waiting animation (resting)](assets/wait-animation-rest.png)
 ![High-level waiting animation (tapping)](assets/wait-animation-tap.png)
-
-The reply may be long. The card is short:
-
-```text
-- Moved the decoded-image cache from disk to an in-process LRU.
-- Cold starts now skip repeated decode work; memory grows with the active set.
-- Trade-off: faster warm starts for a bounded increase in RSS.
-```
-
-Open `/hl-history` to read the full card, return to the original reply, or regenerate the summary with the current settings.
 
 ## Commands
 

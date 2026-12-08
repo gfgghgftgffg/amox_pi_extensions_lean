@@ -6,7 +6,7 @@ import { releaseSummaryBlock } from "./release-validation.mjs";
 import { packageTag } from "./release-tags.mjs";
 import { failureExcerpt, sandboxRun } from "./local-sandbox.mjs";
 import { maintenancePackageIds, selectEntries } from "./package-selection.mjs";
-import { checkCommands, loadCheckScope } from "./check-scope.mjs";
+import { checkCommands, loadCheckScope, rootToolTotalsRow } from "./check-scope.mjs";
 import { assertForkPolicy } from "./fork-review.mjs";
 import { gitReadHttpError } from "./remote-errors.mjs";
 
@@ -85,7 +85,13 @@ export function measureDocs(repo, manifest, packageIds = manifest.packages.map((
   }
   for (const file of ["README.md", "README.zh-CN.md"]) {
     const root = join(repo, file);
-    if (existsSync(root)) writeFileSync(root, readFileSync(root, "utf8").replace(/\*\*\d+(?:\.\d+)?%\*\*/, `**${((1 - leanTotal / upstreamTotal) * 100).toFixed(1)}%**`));
+    if (existsSync(root)) {
+      const counts = [upstreamTotal, leanTotal].map(total => total.toLocaleString("en-US"));
+      const text = readFileSync(root, "utf8")
+        .replace(/\*\*\d+(?:\.\d+)?%\*\*/, `**${((1 - leanTotal / upstreamTotal) * 100).toFixed(1)}%**`)
+        .replace(rootToolTotalsRow, `$1| **${counts[0]}** | **${counts[1]}** |`);
+      writeFileSync(root, text);
+    }
   }
 }
 

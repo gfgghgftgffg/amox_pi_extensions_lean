@@ -71,7 +71,7 @@ Rules match the selected `provider/model-id` case-sensitively. `*` matches any n
 
 ## Structured tool (opt-in)
 
-With the extension loaded, start Pi with `--tools bash,freehand_edit` and enable Freehand for the selected model. Use `on` in print or RPC mode. `--tools bash` uses the default transcript protocol.
+In the research worktree, with the extension loaded, start Pi with `--tools bash,freehand_edit` and enable Freehand for the selected model. Use `on` in print or RPC mode. `--tools bash` uses the default transcript protocol.
 
 `freehand_edit` with `{"action":"inspect"}` returns the latest eight row previews from the current branch. Use one-based `start` and `limit` (up to 20) to page. Submit one batch with `action: "submit"`, the returned `scope`, and `edits` containing row `id`, `rev`, and `op`. `summary` and `replace` also take `text`. The backend checks revisions and protected rows, then applies approved edits at a successful turn boundary. The tool accepts no file paths.
 

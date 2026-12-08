@@ -21,6 +21,8 @@ export function registerStructuredTool(pi: ExtensionAPI,
     label: "Freehand edit",
     description: "Inspect a page of current-branch history (latest by default), or submit one batch using its scope and entry IDs/revisions. Summary and replace need text.",
     defaultActive: false,
+    // A Bash call in this batch may append to the same transcript.
+    executionMode: "sequential",
     parameters: Type.Object({
       action: Type.Enum(["inspect", "submit"] as const, { type: "string" }),
       start: Type.Optional(position), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20 })),

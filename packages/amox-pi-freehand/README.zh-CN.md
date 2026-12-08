@@ -71,7 +71,7 @@ node scripts/install-extension.mjs amox-pi-freehand
 
 ## 可选的结构化工具
 
-加载扩展后，以 `--tools bash,freehand_edit` 启动 Pi，并为当前模型启用 Freehand。打印或 RPC 模式请选 `on`。`--tools bash` 沿用默认的转录文件协议。
+在研究工作树加载扩展后，以 `--tools bash,freehand_edit` 启动 Pi，并为当前模型启用 Freehand。打印或 RPC 模式请选 `on`。`--tools bash` 沿用默认的转录文件协议。
 
 `freehand_edit` 的 `{"action":"inspect"}` 返回当前分支最近八条记录的预览。用从 1 开始的 `start` 和 `limit`（最多 20 条）分页。提交时使用 `action: "submit"`，传入返回的 `scope`，以及包含 `id`、`rev` 和 `op` 的 `edits` 数组。`summary` 和 `replace` 还需提供 `text`。后端校验版本和受保护条目，在成功的回合边界应用获批的编辑。该工具不接受文件路径。
 

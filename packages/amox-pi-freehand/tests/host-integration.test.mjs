@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
@@ -159,7 +159,15 @@ withSession("preserves prompt, tools and context filters and applies a native ed
   script((_req, n) => n === 1 ? { text: retained } : { text: "Done" });
   await session.prompt("Initial request");
   session.sessionManager.appendCustomMessageEntry("goal-child-sentinel", "hidden goal audit", false);
-  script((request, n) => n === 2 ? { calls: [writeProposal(request), bash("parallel", "printf 'parallel evidence'")] } : { text: "Done" });
+  script((request, n) => {
+    if (n !== 2) return { text: "Done" };
+    const path = transcriptPath(request);
+    const [header, ...rows] = readFileSync(path, "utf8").trimEnd().split("\n").map(JSON.parse);
+    const entry = rows.find(row => row.preview === retained);
+    assert.ok(entry);
+    const line = JSON.stringify({ view: header.view, replaces: [entry.n, entry.n], content: compacted });
+    return { calls: [bash("write-range", `printf '%s\\n' '${line}' >> '${path}'`), bash("parallel", "printf 'parallel evidence'")] };
+  });
   await session.prompt("Use the evidence");
   assert.equal(requests.length, 3);
   const prompt = ai.getCurrentSystemPrompt(requests[1].messages);
@@ -168,12 +176,13 @@ withSession("preserves prompt, tools and context filters and applies a native ed
   assert.match(prompt, /Skill catalog marker/);
   assert.match(prompt, /Extension section marker/);
   assert.match(prompt, /<freehand>/);
-  assert.match(prompt, /ctx=.*elapsed=/);
+  assert.doesNotMatch(prompt, /<freehand-state>|elapsed=/);
   assert.ok(ai.getCurrentTools(requests[1].messages).some(tool => tool.name === "bash"));
   assert.doesNotMatch(JSON.stringify(requests[1].messages), /hidden goal audit/);
   assert.match(JSON.stringify(requests[2].messages), /short evidence/);
   assert.match(JSON.stringify(requests[2].messages), /parallel evidence/);
-  assert.match(ai.getCurrentSystemPrompt(requests[2].messages), /what changed over the last tool round/);
+  assert.match(requests[2].messages.at(-1).content, /ctx=.*elapsed=/);
+  assert.match(requests[2].messages.at(-1).content, /what changed over the last tool round/);
   const branch = session.sessionManager.getBranch();
   const original = branch.find(entry => entry.type === "message" && entry.message.content?.[0]?.text === retained);
   assert.ok(original);
@@ -220,8 +229,89 @@ withSession("native Pi read and edit can manage history with bash deselected", a
 withSession("every two tool rounds prompts once, counting parallel tools together", async ({ session, script, requests }) => {
   script((_request, n) => n <= 3 ? { calls: [bash(`a${n}`, "true"), bash(`b${n}`, "true")] } : { text: "Done" });
   await session.prompt("Use the tools");
-  assert.deepEqual(requests.map(r => ai.getCurrentSystemPrompt(r.messages).includes("what changed over the last 2 tool rounds")), [false, false, true, false]);
+  assert.deepEqual(requests.map(r => String(r.messages.at(-1)?.content).includes("what changed over the last 2 tool rounds")), [false, false, true, false]);
+  const firstPrompt = ai.getCurrentSystemPrompt(requests[0].messages);
+  for (let i = 1; i < requests.length; i++) {
+    const previous = requests[i - 1].messages;
+    const current = requests[i].messages;
+    assert.equal(ai.getCurrentSystemPrompt(current), firstPrompt);
+    assert.deepEqual(current.slice(0, previous.length), previous);
+    assert.match(current.at(-1).content, /<freehand-state>/);
+  }
 }, { config: { toolTurnInterval: 2 } });
+
+withSession("the latest tool result can be shortened directly from the frozen state note", async ({ session, requests, script }) => {
+  script((request, n) => {
+    if (n === 1) return { calls: [bash("read-log", "printf 'obsolete work log'")] };
+    if (n === 2) {
+      const note = request.messages.at(-1).content;
+      assert.match(note, /without reading the transcript/);
+      const command = note.match(/Use bash: ([^\n]+)/)?.[1];
+      assert.ok(command);
+      return { calls: [bash("shorten-log", command.replace("SUMMARY", "retained result"))] };
+    }
+    if (n === 3) return { calls: [bash("continue-task", "true")] };
+    return { text: "Done" };
+  });
+  await session.prompt("Complete the task");
+  assert.equal(requests.length, 4);
+  const results = requests[2].messages.filter(message => message.role === "toolResult");
+  assert.equal(results.find(message => message.toolCallId === "read-log").content[0].text, "retained result");
+  assert.match(requests[2].messages.at(-1).content, /Freehand edit applied\./);
+  assert.doesNotMatch(ai.getCurrentSystemPrompt(requests[2].messages), /Freehand edit applied/);
+  assert.doesNotMatch(requests[3].messages.at(-1).content, /Freehand edit applied/);
+  assert.deepEqual(requests[3].messages.slice(0, requests[2].messages.length), requests[2].messages);
+  assert.ok(session.sessionManager.getBranch().some(entry => entry.type === "context_edit"));
+});
+
+withSession("switching branches hides shortcuts targeting the previous transcript", async ({ session, requests, script }) => {
+  script((_request, n) => n === 1 || n === 3
+    ? { calls: [bash(`read-log-${n}`, "printf 'branch evidence'")] }
+    : { text: "Done" });
+  await session.prompt("Read the log on the first branch");
+  const mainPath = transcriptPath(requests[1]);
+  assert.ok(requests[1].messages.at(-1).content.includes(mainPath));
+  const sharedResult = session.sessionManager.getBranch().find(entry => entry.message?.toolCallId === "read-log-1");
+  assert.ok(sharedResult);
+  await session.navigateTree(sharedResult.id);
+  await session.prompt("Read another log on the alternate branch");
+  const branchPath = transcriptPath(requests[3]);
+  assert.ok(branchPath);
+  assert.notEqual(branchPath, mainPath);
+  assert.ok(requests[3].messages.at(-1).content.includes(branchPath));
+  for (const request of requests.slice(2)) {
+    assert.equal(JSON.stringify(request.messages).includes(mainPath), false);
+  }
+});
+
+withSession("reports a rejected range once with its reason", async ({ session, requests, script }) => {
+  script((request, n) => {
+    if (n === 1) return { calls: [bash("read-log", "printf 'keep this log'")] };
+    if (n === 2) {
+      const command = request.messages.at(-1).content.match(/Use bash: ([^\n]+)/)?.[1];
+      assert.ok(command);
+      return { calls: [bash("stale-proposal", command.replace(/"view":"[a-f0-9]+"/, '"view":"stale"'))] };
+    }
+    if (n === 3) return { calls: [bash("continue-task", "true")] };
+    return { text: "Done" };
+  });
+  await session.prompt("Complete the task");
+  assert.equal(requests.length, 4);
+  assert.match(requests[2].messages.at(-1).content, /Freehand edit rejected\. Stale Freehand view/);
+  assert.doesNotMatch(requests[3].messages.at(-1).content, /Freehand edit rejected/);
+  assert.ok(!session.sessionManager.getBranch().some(entry => entry.type === "context_edit"));
+});
+
+withSession("reports a receipt created on the first request after resume", async ({ session, requests, resume }) => {
+  await session.prompt("First request");
+  const path = transcriptPath(requests[0]);
+  appendFileSync(path, '{"view":"stale","replaces":[1,1]}\n');
+  const reopened = await resume();
+  await reopened.prompt("Second request");
+  assert.match(requests[1].messages.at(-1).content, /Freehand edit rejected\. Stale Freehand view/);
+  await reopened.prompt("Third request");
+  assert.doesNotMatch(JSON.stringify(requests[2].messages.at(-1).content), /Freehand edit rejected/);
+}, { persistent: true });
 
 withSession("threshold asks once above the fixed limit, without a call of its own", async ({ session, requests }) => {
   await session.prompt("First");
@@ -229,14 +319,14 @@ withSession("threshold asks once above the fixed limit, without a call of its ow
   await session.prompt("Third");
   await session.prompt("Fourth");
   assert.equal(requests.length, 4);
-  const prompted = requests.filter(request => ai.getCurrentSystemPrompt(request.messages).includes("Review the full transcript for room to continue"));
+  const prompted = requests.filter(request => String(request.messages.at(-1)?.content).includes("Review the full transcript for room to continue"));
   assert.equal(prompted.length, 1);
 }, { config: { cadence: "threshold", thresholdTokens: 10 } });
 
 withSession("when both reviews are due the full review wins and resets the tool interval", async ({ session, requests, script }) => {
   script((_request, n) => n <= 3 ? { calls: [bash(`r${n}`, "true")] } : { text: "Done" });
   await session.prompt("Use the tools");
-  const prompts = requests.map(r => ai.getCurrentSystemPrompt(r.messages));
+  const prompts = requests.map(r => String(r.messages.at(-1)?.content));
   const full = prompts.findIndex(prompt => prompt.includes("Review the full transcript for room to continue"));
   assert.ok(full >= 0 && full < prompts.length - 1);
   assert.doesNotMatch(prompts[full], /what changed over the last tool round/);

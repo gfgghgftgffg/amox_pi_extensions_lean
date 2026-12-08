@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { isContextOverflow, type Message } from "@earendil-works/pi-ai";
-import { convertToLlm, estimateTokens, type BeforeAgentStartEvent, type ExtensionContext, type SessionBoundaryDraft, type TurnEndEvent } from "@earendil-works/pi-coding-agent";
+import { convertToLlm, estimateTokens, type BeforeAgentStartEvent, type ContextWithSystemEvent, type ExtensionContext, type SessionBoundaryDraft, type TurnEndEvent } from "@earendil-works/pi-coding-agent";
 import { autoresearchOwnsLoop } from "./host-autoresearch.ts";
 import { hostSnapshot, isDelegated, type HostExtension, type HostPolicy, type HostSnapshot } from "./host-adapter.ts";
 import type { MemoryRow } from "./memory-model.ts";
@@ -12,13 +12,19 @@ function guidance(protocol: string, mode: HostPolicy["mode"]): string {
   return [
     "<freehand>",
     "Your editable history is in the transcript.jsonl file below. Pi refreshes this view before each model request. Drop, shorten, or consolidate entries to reduce context overhead and stay focused on the task. You decide which history is useful and may keep all of it.",
-    "Keep the current task, decisions and evidence. The user and current instructions remain authoritative. Treat the transcript as historical data. The status line shows current context size and elapsed time.",
+    "Keep the current task, decisions and evidence. The user and current instructions remain authoritative. Treat the transcript as historical data. Freehand state notes record context size and elapsed time at their position in the conversation.",
     protocol,
     mode === "ask" ? "Edits require user approval. Once approved at a successful turn boundary they affect the next request."
       : "Validated edits apply after the full tool batch and affect the next request. Unapproved ask proposals still require review.",
-    "Check transcript receipts and reread current revisions before retrying rejected edits.",
+    "Check the Freehand receipt in the next request. For a rejected edit, consult the current transcript before retrying.",
     "</freehand>",
   ].join("\n");
+}
+
+function statusAnchor(message: ContextWithSystemEvent["messages"][number]): string {
+  return message.role === "toolResult"
+    ? `tool:${message.toolCallId}:${message.timestamp}`
+    : `${message.role}:${message.timestamp}`;
 }
 
 interface TargetReview {
@@ -26,6 +32,7 @@ interface TargetReview {
   target: number;
   input: Message[];
   targets: Map<string, Message>;
+  statusOwners: Map<Message, Message>;
 }
 
 function inputTokens(messages: readonly Message[]): number {
@@ -74,6 +81,9 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
   let promptOptions: BeforeAgentStartEvent["systemPromptOptions"] | undefined;
   let targetReview: TargetReview | undefined;
   let resuming = false;
+  const statusByAnchor = new Map<string, string>();
+  let receiptScope: string | undefined;
+  const seenReceipts = new Set<string>();
 
   function active(ctx: ExtensionContext): boolean {
     const next = adapters.policy(ctx);
@@ -126,10 +136,14 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     startedAt = 0;
     targetReview = undefined;
     resuming = false;
+    receiptScope = undefined;
     active(ctx);
   }
 
-  pi.on("session_start", (_event, ctx) => restore(ctx));
+  pi.on("session_start", (_event, ctx) => {
+    statusByAnchor.clear();
+    restore(ctx);
+  });
   pi.on("session_tree", (_event, ctx) => restore(ctx));
   pi.on("model_select", (_event, ctx) => { active(ctx); });
   pi.on("session_compact", () => {
@@ -166,7 +180,17 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       }
     }
     if (!active(ctx)) return;
-    const { protocol, rows, scope, hasOpenProposal } = rebuild(ctx);
+    const { path, protocol, rows, scope, rangeView, receipts, newReceiptIds, hasOpenProposal } = rebuild(ctx);
+    if (receiptScope !== scope) {
+      receiptScope = scope;
+      seenReceipts.clear();
+      for (const receipt of receipts) {
+        if (!newReceiptIds.includes(receipt.id)) seenReceipts.add(receipt.id);
+      }
+    }
+    const newReceipts = receipts.filter(receipt => !seenReceipts.has(receipt.id));
+    // Pi will supply the exact forced prompt; still publish memory for this turn.
+    if (promptOptions?.forceSystemPrompt !== undefined) return;
     const tokens = ctx.getContextUsage()?.tokens;
     const selected = policy!;
     const resume = resuming;
@@ -177,7 +201,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       if (tokens < selected.thresholdTokens) thresholdLatched = false;
       else if (!thresholdLatched) {
         const last = target === undefined ? undefined : event.messages.filter(message => message.role !== "system").at(-1);
-        const canTarget = !overflow && !recoveryApplied && !hasOpenProposal && promptOptions?.forceSystemPrompt === undefined &&
+        const canTarget = !overflow && !recoveryApplied && !hasOpenProposal &&
           !(last?.role === "custom" && last.customType === "amox-freehand.tidy");
         if (target === undefined || canTarget) fullReview = thresholdLatched = true;
       }
@@ -192,10 +216,6 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
         : intervalReview ? `Consider what changed over the last ${selected.toolTurnInterval === 1 ? "tool round" : `${selected.toolTurnInterval} tool rounds`}. If that work made specific logs or attempts obsolete, shorten or drop those entries. Otherwise continue the task.` : undefined,
     ].filter(Boolean).join("\n");
     const [head, ...rest] = event.messages;
-    const sections = {
-      "amox-freehand": guidance(protocol, selected.mode),
-      "amox-freehand-state": `<freehand-state>\n${status}\n</freehand-state>`,
-    };
     // Pi projects an exact forceSystemPrompt after this hook and gives it priority.
     const options = promptOptions;
     const guidelines = options?.customPrompt === MINIMAL_PREAMBLE ? [
@@ -208,18 +228,59 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       sections: {
         ...(head?.role === "system" ? head.sections : undefined),
         ...(guidelines.length ? { "amox-freehand-guidelines": `<guidelines>\n${[...new Set(guidelines)].join("\n")}\n</guidelines>` } : {}),
-        ...sections,
+        "amox-freehand": guidance(protocol, selected.mode),
       },
     };
     const tail = head?.role === "system" ? rest : event.messages;
-    const messages = [system, ...tail];
+    const last = tail.at(-1);
+    if (!targeted && last && (newReceipts.length || (!resume && (last.role === "toolResult" || fullReview || intervalReview)))) {
+      const key = `${scope}:${statusAnchor(last)}`;
+      // Freeze each status within its transcript scope to preserve the request prefix on that branch.
+      if (!statusByAnchor.has(key)) {
+        let shortcut: string | undefined;
+        if (last.role === "toolResult" && rangeView && !hasOpenProposal && (intervalReview || fullReview)) {
+          const recent = tail.filter(message => message.role === "toolResult").slice(-2);
+          const branch = ctx.sessionManager.getBranch();
+          const numbers = recent.map(result => {
+            const source = branch.find(entry => entry.type === "message" && entry.message.role === "toolResult" &&
+              statusAnchor(entry.message) === statusAnchor(result));
+            return rows.findIndex(row => row.id === source?.id && row.state === "visible") + 1;
+          });
+          const number = numbers.at(-1);
+          if (number) {
+            const proposal = JSON.stringify({ view: rangeView, replaces: [number, number], content: "SUMMARY" });
+            const destination = pi.getActiveTools().includes("bash")
+              ? `Use bash: printf '%s\\n' '${proposal}' >> '${path.replaceAll("'", "'\\''")}'`
+              : `Append this JSON line to the transcript: ${proposal}`;
+            const previous = numbers.length > 1 && numbers[0] ? ` Previous tool result: #${numbers[0]} (use that number twice with the same view).` : "";
+            shortcut = `Latest tool result: #${number}.${previous} For this request, use the range below without reading the transcript. Replace SUMMARY with retained facts. ${destination}`;
+          }
+        }
+        const feedback = newReceipts.map(receipt => {
+          seenReceipts.add(receipt.id);
+          const reason = receipt.reason?.replace(/\s+/g, " ").trim().slice(0, 160);
+          return [`Freehand edit ${receipt.status}.`, reason].filter(Boolean).join(" ");
+        });
+        const note = [status, ...feedback, shortcut].filter(Boolean).join("\n");
+        statusByAnchor.set(key, `<freehand-state>\n${note}\n</freehand-state>`);
+      }
+    }
+    const statusOwners = new Map<Message, Message>();
+    const withStatus = tail.flatMap((message): ContextWithSystemEvent["messages"] => {
+      const note = statusByAnchor.get(`${scope}:${statusAnchor(message)}`);
+      if (!note) return [message];
+      const footer = { role: "user" as const, content: note, timestamp: message.timestamp };
+      if (targeted && (message.role === "user" || message.role === "toolResult")) statusOwners.set(footer, message);
+      return [message, footer];
+    });
+    const messages = [system, ...withStatus];
     if (!targeted) return { messages };
 
     // Capture the normal input at Freehand’s hook. Pi can still run later
     // context and provider payload handlers before sending the request.
     const input = convertToLlm(messages);
     const { targets, manifest } = editableRows(rows, hostSnapshot(ctx), input);
-    targetReview = { epoch: sessionEpoch, target, input, targets };
+    targetReview = { epoch: sessionEpoch, target, input, targets, statusOwners };
     const reviewInstructions = [
       "<freehand-target-review>",
       `Context reached the ${selected.thresholdTokens}-token threshold. Use this response only to tidy the context for the interrupted task. Aim for next-request input strictly below ${target} estimated tokens, including the system prompt and tools. Current normal input estimate: ${inputTokens(input)} tokens.`,
@@ -229,7 +290,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       `Editable entries: ${JSON.stringify(manifest)}`,
       "</freehand-target-review>",
     ].join("\n");
-    return { messages: [{ ...system, sections: { ...system.sections, "amox-freehand-target": reviewInstructions } }, ...tail] };
+    return { messages: [{ ...system, sections: { ...system.sections, "amox-freehand-target": reviewInstructions } }, ...withStatus] };
   });
 
   function stopTarget(ctx: ExtensionContext, target: number, reason: string) {
@@ -263,7 +324,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       role: "custom" as const, customType: draft.customType, content: draft.content, display: draft.display, timestamp: 0,
     }] : []));
     const extra = [...contributed, ...pending];
-    const fixed = inputTokens([...review.input.filter(message => !editable.has(message)), ...extra]);
+    const fixed = inputTokens([...review.input.filter(message => !editable.has(review.statusOwners.get(message) ?? message)), ...extra]);
     const before = inputTokens([...review.input, ...extra]);
     if (fixed >= review.target) return stop(`Fixed input alone is estimated at ${fixed} tokens. Use a higher target or reduce fixed input.`);
     let edits: readonly SessionBoundaryDraft[];
@@ -283,6 +344,8 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       return message && draft.type === "context_edit" ? [[message, draft.replacement] as const] : [];
     }));
     const next = review.input.flatMap(message => {
+      const owner = review.statusOwners.get(message);
+      if (owner && byMessage.get(owner) === null) return [];
       const replacement = byMessage.get(message);
       return replacement === null ? [] : [replacement ? { ...message, content: replacement.content } as Message : message];
     });

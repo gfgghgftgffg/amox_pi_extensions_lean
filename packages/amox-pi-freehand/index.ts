@@ -131,7 +131,8 @@ export default function freehand(pi: ExtensionAPI): void {
     memory: {
       publish(snapshot) {
         const view = synchronize(snapshot);
-        return { path: view.transcriptPath, protocol: memoryPrompt(view), scope: view.scope, rows: view.rows, hasOpenProposal: !!(view.approved || view.pending) };
+        return { path: view.transcriptPath, protocol: memoryPrompt(view), scope: view.scope, rangeView: view.rangeView,
+          rows: view.rows, receipts: view.receipts, newReceiptIds: view.newReceiptIds, hasOpenProposal: !!(view.approved || view.pending) };
       },
       collect(snapshot, response) {
         const view = synchronize(snapshot, response);

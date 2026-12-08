@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -105,6 +105,62 @@ test("rejects duplicate targets, protected entries and stale revisions without a
   assert.match(memory.sync(session).receipts.at(-1).reason, /Stale revision/);
   assert.equal(projected(session, a).content, "a");
   assert.equal(projected(session, b).content[0].text, "b");
+});
+
+test("a numbered range consolidates adjacent entries using the view published before the tool turn", (t) => {
+  const { memory, session } = fixture(t);
+  const first = session.appendMessage(user("original question"));
+  const last = session.appendMessage(assistant(text("original answer")));
+  const visible = memory.sync(session);
+  const [header, ...rows] = readFileSync(visible.transcriptPath, "utf8").trimEnd().split("\n").map(JSON.parse);
+  const numbers = [first, last].map(id => rows.find(entry => entry.id === id).n);
+  session.appendMessage(user("new turn"));
+  write(visible, { view: header.view, replaces: numbers, content: "retained findings" });
+  const pending = memory.sync(session).pending;
+  assert.deepEqual(pending.edits.map(({ id, op }) => [id, op]), [[first, "summary"], [last, "drop"]]);
+  apply(memory, session, pending.id);
+  assert.equal(projected(session, first).content, "retained findings");
+  assert.equal(projected(session, last), undefined);
+});
+
+test("ranges reject a stale view and validate the revisions from the published rows", (t) => {
+  const { memory, session } = fixture(t);
+  const id = session.appendMessage(user("original"));
+  const visible = memory.sync(session);
+  const readNumber = () => {
+    const [header, ...rows] = readFileSync(visible.transcriptPath, "utf8").trimEnd().split("\n").map(JSON.parse);
+    const { n } = rows.find(entry => entry.id === id);
+    return { view: header.view, replaces: [n, n] };
+  };
+  const oldRange = readNumber();
+  session.appendMessage(assistant(text("new entry")));
+  memory.sync(session);
+  write(visible, oldRange);
+  assert.match(memory.sync(session).receipts.at(-1).reason, /Stale Freehand view/);
+  const newerRange = readNumber();
+  session.appendContextEdit(id, { content: "updated" });
+  write(visible, newerRange);
+  assert.match(memory.sync(session).receipts.at(-1).reason, /Stale revision/);
+  assert.equal(projected(session, id).content, "updated");
+});
+
+test("rejects altered numbered rows and allows retrying the same range after refresh", (t) => {
+  const { memory, session } = fixture(t);
+  const id = session.appendMessage(user("original"));
+  const visible = memory.sync(session);
+  const [header, ...rows] = readFileSync(visible.transcriptPath, "utf8").trimEnd().split("\n").map(JSON.parse);
+  const entry = rows.find(item => item.id === id);
+  const range = { view: header.view, replaces: [entry.n, entry.n], content: "summary" };
+  entry.preview = "altered";
+  writeFileSync(visible.transcriptPath, [header, ...rows, range].map(item => JSON.stringify(item)).join("\n") + "\n");
+  const rejected = memory.sync(session);
+  assert.equal(rejected.pending, undefined);
+  assert.match(rejected.receipts.at(-1).reason, /Stale Freehand view/);
+  write(visible, range);
+  const pending = memory.sync(session).pending;
+  assert.ok(pending);
+  apply(memory, session, pending.id);
+  assert.equal(projected(session, id).content, "summary");
 });
 
 test("preserves tool pairing through result edits and requires coherent group drop and restore", (t) => {

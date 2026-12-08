@@ -8,7 +8,7 @@ import type {
   SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import type { FreehandCadence } from "./config.ts";
-import type { MemoryReceipt, MemoryRow } from "./memory.ts";
+import type { MemoryProposal, MemoryReceipt, MemoryRow } from "./memory.ts";
 
 export interface HostPolicy {
   modelKey?: string;
@@ -34,6 +34,7 @@ export interface HostProposal {
 
 export interface HostMemory {
   publish(snapshot: HostSnapshot): { path: string; protocol: string; scope: string; rangeView?: string; rows: readonly MemoryRow[]; receipts: readonly MemoryReceipt[]; newReceiptIds: readonly string[]; hasOpenProposal: boolean };
+  submit(snapshot: HostSnapshot, proposal: MemoryProposal): void;
   collect(snapshot: HostSnapshot, response?: { line: string; editableIds: ReadonlySet<string> }): HostProposal | undefined;
   stage(proposal: HostProposal, snapshot: HostSnapshot): readonly SessionBoundaryDraft[];
   armRecovery(snapshot: HostSnapshot): Promise<boolean>;

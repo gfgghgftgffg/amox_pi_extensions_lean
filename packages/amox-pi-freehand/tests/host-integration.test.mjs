@@ -202,8 +202,74 @@ withSession("the default prompt is minimal and preserves tools, project, skills 
   for (const text of ["Local project guide marker", "Skill catalog marker", "Extension section marker", "Extension rule marker", "Editable history: the transcript file below", "refreshed each request", "may keep everything", '"type":"proposal"']) {
     assert.ok(prompt.includes(text), text);
   }
-  assert.ok(ai.getCurrentTools(messages).some(tool => tool.name === "bash"));
+  const tools = ai.getCurrentTools(messages).map(tool => tool.name);
+  assert.ok(tools.includes("bash"));
+  assert.ok(!tools.includes("freehand_edit"));
+  assert.doesNotMatch(prompt, /freehand_edit/);
 }, { stockPrompt: true });
+
+const freehandCall = (id, args) => ({ type: "toolCall", name: "freehand_edit", id, arguments: args });
+
+for (const scenario of ["apply", "foreign scope", "stale revision", "protected row"]) {
+  withSession(`structured tool inspects branch rows and handles ${scenario} through the Pi boundary`, async ({ session, pi, requests, script }) => {
+    const tools = scenario === "apply" ? ["bash", "freehand_edit"] : ["freehand_edit"];
+    pi.setActiveTools(tools);
+    script(() => ({ text: retained }));
+    await session.prompt("Gather evidence");
+    if (scenario === "protected row") session.sessionManager.appendCustomMessageEntry("protected-fixture", "protected evidence", false);
+    let targetId;
+    script((request, n) => {
+      if (n === 2) return { calls: [freehandCall("inspect", { action: "inspect", start: 2, limit: 4 })] };
+      if (n !== 3) return { text: "Done" };
+      const result = request.messages.find(message => message.toolCallId === "inspect");
+      const page = JSON.parse(result.content[0].text);
+      assert.ok(page.rows.length > 0 && page.rows.length <= 4);
+      assert.equal(page.rows[0].n, 2);
+      assert.ok(page.rows.every(row => !Object.hasOwn(row, "original")));
+      const row = page.rows.find(row => row.preview === (scenario === "protected row" ? "protected evidence" : retained));
+      assert.ok(row, JSON.stringify(page));
+      const { id, rev } = row;
+      targetId = id;
+      const call = freehandCall("submit", { action: "submit", scope: scenario === "foreign scope" ? "another-branch" : page.scope,
+        edits: [{ id, rev: scenario === "stale revision" ? "stale" : rev, op: "summary", text: compacted }] });
+      return { calls: scenario === "apply" ? [call, bash("peer", "printf 'peer result'")] : [call] };
+    });
+    await session.prompt("Use the evidence");
+    assert.equal(requests.length, 4);
+    assert.deepEqual(ai.getCurrentTools(requests[1].messages).map(tool => tool.name).sort(), tools);
+    assert.match(ai.getCurrentSystemPrompt(requests[1].messages), /use freehand_edit/);
+    assert.equal(transcriptPath(requests[1]), undefined);
+    const messages = requests.at(-1).messages;
+    const result = messages.find(message => message.toolCallId === "submit");
+    const edits = session.sessionManager.getBranch().filter(entry => entry.type === "context_edit");
+    if (scenario === "apply") {
+      assert.equal(result.isError, false);
+      assert.match(result.content[0].text, /pending turn-boundary/);
+      assert.match(messages.at(-1).content, /Freehand edit applied/);
+      assert.equal(edits.length, 1);
+      assert.equal(edits[0].targetId, targetId);
+      assert.equal(edits[0].replacement.content[0].text, compacted);
+      assert.equal(session.sessionManager.getEntry(targetId).message.content[0].text, retained);
+    } else {
+      assert.equal(result.isError, true);
+      assert.match(messages.at(-1).content, /Freehand edit rejected/);
+      assert.match(result.content[0].text, scenario === "foreign scope" ? /scope does not match/ : scenario === "stale revision" ? /Stale revision/ : /is protected/);
+      assert.deepEqual(edits, []);
+    }
+  });
+}
+
+withSession("selected structured tool declines when Freehand is off", async ({ session, pi, requests, script, isolated }) => {
+  pi.setActiveTools(["freehand_edit"]);
+  script((_req, n) => n === 1 ? { calls: [freehandCall("off", { action: "inspect" })] } : { text: "Done" });
+  await session.prompt("Inspect");
+  const messages = requests.at(-1).messages;
+  assert.doesNotMatch(ai.getCurrentSystemPrompt(messages), /<freehand>/);
+  const result = messages.find(message => message.toolCallId === "off");
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /unavailable/);
+  assert.ok(!existsSync(join(isolated.agentDir, "freehand-memory")));
+}, { config: { defaultMode: "off" } });
 
 withSession("native Pi read and edit can manage history with bash deselected", async ({ session, pi, requests, script }) => {
   pi.setActiveTools(["read", "edit"]);
@@ -303,6 +369,17 @@ withSession("model cadence under context pressure summarizes only the latest bul
   const latest = branch.find(e => e.message?.toolCallId === "latest-log");
   assert.deepEqual(branch.filter(e => e.type === "context_edit").map(e => e.targetId), [latest.id]);
 }, { prefix: "amox-freehand-user's dir-", halfFull: true });
+
+withSession("deselecting the structured tool retires its frozen shortcut", async ({ session, pi, requests, script }) => {
+  pi.setActiveTools(["bash", "freehand_edit"]);
+  script((_request, n) => n === 1 ? { calls: [bash("latest-log", bulkyLog)] } : { text: "Done" });
+  await session.prompt("Read the log");
+  assert.match(requests[1].messages.at(-1).content, /call freehand_edit/);
+  pi.setActiveTools(["bash"]);
+  await session.prompt("Continue the task");
+  assert.ok(transcriptPath(requests[2]));
+  assert.ok(!requests[2].messages.some(m => m.role === "user" && String(m.content).includes("call freehand_edit")));
+}, { halfFull: true });
 
 withSession("model cadence keeps a bulky result silent at low context usage", async ({ session, requests, script }) => {
   script((_request, n) => n === 1 ? { calls: [bash("latest-log", bulkyLog)] } : { text: "Done" });

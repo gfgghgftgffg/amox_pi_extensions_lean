@@ -69,6 +69,12 @@ Rules match the selected `provider/model-id` case-sensitively. `*` matches any n
 | `/freehand-tidy [focus]` | Ask the current model to tidy history in an idle session. |
 | `/freehand-recover` | After overflow, append a shorter proposal to the `transcript.jsonl` path in the error, run this command, then retry the task. Preparing recovery is local. |
 
+## Structured tool (opt-in)
+
+With the extension loaded, start Pi with `--tools bash,freehand_edit` and enable Freehand for the selected model. Use `on` in print or RPC mode. `--tools bash` uses the default transcript protocol.
+
+`freehand_edit` with `{"action":"inspect"}` returns the latest eight row previews from the current branch. Use one-based `start` and `limit` (up to 20) to page. Submit one batch with `action: "submit"`, the returned `scope`, and `edits` containing row `id`, `rev`, and `op`. `summary` and `replace` also take `text`. The backend checks revisions and protected rows, then applies approved edits at a successful turn boundary. The tool accepts no file paths.
+
 ## Compatibility
 
 Freehand uses Pi’s active tools. A shell or the `read` and `edit` pair can submit edits. It preserves project instructions, skills, Goal state and other extensions’ prompt sections. While enabled it takes over Pi’s automatic compaction. Autoresearch manages context during an active experiment loop. Freehand resumes when the experiment pauses or stops. Marked subagent children keep their own context handling.

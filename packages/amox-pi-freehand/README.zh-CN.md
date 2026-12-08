@@ -69,6 +69,12 @@ node scripts/install-extension.mjs amox-pi-freehand
 | `/freehand-tidy [重点]` | 在空闲会话中请当前模型整理历史。 |
 | `/freehand-recover` | 超窗后，在错误提示给出的 `transcript.jsonl` 里追加精简方案，运行此命令，再重试原任务。恢复方案在本地准备。 |
 
+## 可选的结构化工具
+
+加载扩展后，以 `--tools bash,freehand_edit` 启动 Pi，并为当前模型启用 Freehand。打印或 RPC 模式请选 `on`。`--tools bash` 沿用默认的转录文件协议。
+
+`freehand_edit` 的 `{"action":"inspect"}` 返回当前分支最近八条记录的预览。用从 1 开始的 `start` 和 `limit`（最多 20 条）分页。提交时使用 `action: "submit"`，传入返回的 `scope`，以及包含 `id`、`rev` 和 `op` 的 `edits` 数组。`summary` 和 `replace` 还需提供 `text`。后端校验版本和受保护条目，在成功的回合边界应用获批的编辑。该工具不接受文件路径。
+
 ## 兼容性
 
 Freehand 使用 Pi 当前启用的工具，可通过 shell 或 `read` 和 `edit` 提交方案。项目指令、skills、Goal 状态和其他扩展的提示仍然生效。Freehand 启用期间接管 Pi 的自动压缩。Autoresearch 实验循环运行时由它管理上下文，暂停或结束后 Freehand 恢复。标记为子代理的会话沿用自身的上下文管理方式。

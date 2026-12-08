@@ -12,6 +12,8 @@ export type { MemoryOperation, MemoryOriginal, MemoryProposal, MemoryRow } from 
 export type MemorySession = Pick<ExtensionContext["sessionManager"],
   "getSessionId" | "getEntries" | "getBranch" | "buildSessionProjection">;
 
+export type MemoryInput = { line: string; editableIds: ReadonlySet<string> } | { proposal: MemoryProposal };
+
 export interface MemoryOptions {
   /** Additional active user or control entries the host needs to keep intact. */
   protectedIds?: readonly string[];
@@ -247,7 +249,7 @@ export class FreehandMemory {
   }
 
   /** Collect the shell proposal, reconcile persisted Pi drafts, and refresh transcript and originals. */
-  sync(session: MemorySession, options?: MemoryOptions, response?: { line: string; editableIds: ReadonlySet<string> }): MemoryView {
+  sync(session: MemorySession, options?: MemoryOptions, response?: MemoryInput): MemoryView {
     const snapshot = this.snapshot(session, options);
     const state = readState(snapshot.statePath);
     const previousState = JSON.stringify(state);
@@ -301,11 +303,15 @@ export class FreehandMemory {
       if (preserveShellEdits || draft || state.pending || state.approved) {
         throw new Error("Resolve the existing transcript changes through /freehand review before retrying");
       }
-      let record: unknown;
-      try { record = JSON.parse(response.line); }
-      catch { throw new Error("Expected one Freehand proposal JSON line"); }
-      if (!isRecord(record) || record.type !== "proposal") throw new Error("Expected one Freehand proposal JSON line");
-      draft = record;
+      if ("proposal" in response) {
+        draft = { ...response.proposal };
+      } else {
+        let record: unknown;
+        try { record = JSON.parse(response.line); }
+        catch { throw new Error("Expected one Freehand proposal JSON line"); }
+        if (!isRecord(record) || record.type !== "proposal") throw new Error("Expected one Freehand proposal JSON line");
+        draft = record;
+      }
     }
     if (draft) {
       const active = state.pending ?? state.approved;
@@ -321,7 +327,7 @@ export class FreehandMemory {
           preserveShellEdits = true;
           throw new Error(`Resolve proposal ${active.id} before collecting ${proposal.id}`);
         }
-        if (response && proposal.edits.some(edit => edit.op === "restore" || !response.editableIds.has(edit.id))) {
+        if (response && "editableIds" in response && proposal.edits.some(edit => edit.op === "restore" || !response.editableIds.has(edit.id))) {
           throw new Error("Target review can only shorten or drop the editable entries listed in its prompt");
         }
         validate(snapshot, proposal);

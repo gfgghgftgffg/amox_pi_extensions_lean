@@ -4,7 +4,7 @@ import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-wor
 import { createFreehandModelChoice, defaultFreehandConfig, freehandConfigPath, loadFreehandConfig, saveFreehandConfig } from "./config.ts";
 import { hostSnapshot, isDelegated, type HostSnapshot } from "./host-adapter.ts";
 import { installFreehandHost } from "./host-lifecycle.ts";
-import { FreehandMemory, memoryPrompt, type MemoryAdjustment, type MemoryView } from "./memory.ts";
+import { FreehandMemory, memoryPrompt, type MemoryAdjustment, type MemoryInput, type MemoryView } from "./memory.ts";
 import { createFreehandUI, FREEHAND_SHORTCUT, reviewFreehandItems } from "./ui.ts";
 
 export { installFreehandHost } from "./host-lifecycle.ts";
@@ -68,7 +68,7 @@ export default function freehand(pi: ExtensionAPI): void {
     requireReview: policy(snapshot.ctx).mode !== "on",
   });
 
-  function synchronize(snapshot: HostSnapshot, response?: { line: string; editableIds: ReadonlySet<string> }): MemoryView {
+  function synchronize(snapshot: HostSnapshot, response?: MemoryInput): MemoryView {
     const start = Date.now();
     const next = memory.sync(snapshot.ctx.sessionManager, memoryOptions(snapshot), response);
     const notices = new Set(next.notices);
@@ -133,6 +133,12 @@ export default function freehand(pi: ExtensionAPI): void {
         const view = synchronize(snapshot);
         return { path: view.transcriptPath, protocol: memoryPrompt(view), scope: view.scope, rangeView: view.rangeView,
           rows: view.rows, receipts: view.receipts, newReceiptIds: view.newReceiptIds, hasOpenProposal: !!(view.approved || view.pending) };
+      },
+      submit(snapshot, proposal) {
+        const view = synchronize(snapshot, { proposal });
+        if (view.pending?.id !== proposal.id) {
+          throw new Error(view.receipts.find(item => item.id === proposal.id)?.reason ?? "Freehand rejected the proposal");
+        }
       },
       collect(snapshot, response) {
         const view = synchronize(snapshot, response);

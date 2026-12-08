@@ -8,7 +8,7 @@
   "upstream": {
     "pi-goal-x": {
       "package": "pi-goal-x",
-      "version": "0.35.6",
+      "version": "0.36.0",
       "entry": "node_modules/pi-goal-x/extensions/goal.ts",
       "registeredTools": [
         "get_goal",
@@ -1313,7 +1313,7 @@
   "lean": {
     "@gfgghgftgffg/pi-goal-x-lean": {
       "package": "@gfgghgftgffg/pi-goal-x-lean",
-      "version": "0.1.11",
+      "version": "0.1.12",
       "entry": "packages/pi-goal-x-lean/index.ts",
       "registeredTools": [
         "get_goal",

@@ -14,7 +14,7 @@
 
 - **双工具极简暴露面** — `get_goal` 支持直接读取状态；上游全部七项操作（`create_goal`、`get_goal`、`update_goal`、`set_goal_tasks`、`update_goal_task`、`goal_questionnaire`、`propose_goal_draft`）均保持激活并由 `goal`（`op` + JSON `input`）路由执行，调用 `op: "help"` 即可展开单操作的参数与调用示例。
 - **分阶段最小提示** — 按起草、活跃执行、暂停三种阶段精准注入所需提示（暂停状态下仅提示状态读取与生命周期操作）；关闭任务跟踪时自动隐藏并拒接 `set_goal_tasks` 与 `update_goal_task`，起草提示同步省略任务项。
-- **完整保留上游能力** — 参数校验、用户确认、完成审计、终端弹窗、设置项及磁盘目标文件格式均原样复用上游引擎。
+- **完整保留上游能力** — 参数校验、用户确认、完成审计、终端弹窗、设置和目标文件均复用上游运行时。启动时先注册工具和命令，直到会话有目标工作或首次使用目标控件时才加载目标引擎。
 - **Subagents 深度协同** — 搭配 [`pi-subagents-lean`](../pi-subagents-lean/README.zh-CN.md) 时，子会话仅过滤继承的目标控制消息，不注册任何目标工具、命令或调度器；在活跃目标下派发的后台 `Agent` 与 `SubagentWorkflow` 未交回结果前，自动拦截目标续跑与完成验收。
 - **Todo 面板智能避让** — 搭配 [`rpiv-todo-lean`](../rpiv-todo-lean/README.zh-CN.md) `0.1.17+` 时，活跃目标会自动收起当前所属终端会话的 Todo 面板；当 Autoresearch 未开启时执行 `/goal-pause` 即可恢复 Todo 显示，且不影响其他会话的 Todo 面板。
 

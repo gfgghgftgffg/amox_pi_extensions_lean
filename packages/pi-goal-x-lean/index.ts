@@ -40,7 +40,8 @@ function stripDescriptions(schema: unknown): void {
 }
 
 type RegisteredTool = ToolDefinition<any, any, any>;
-type Upstream = (pi: ExtensionAPI) => void;
+type Upstream = (pi: ExtensionAPI) => void | Promise<void>;
+type Core = { state: { goal: { status: string; scheduler?: { owner: string } } | null } };
 
 export function createGoalFacade(upstream: Upstream = goal): Upstream {
   return (pi) => {
@@ -49,6 +50,8 @@ export function createGoalFacade(upstream: Upstream = goal): Upstream {
       return;
     }
     const originals = new Map<string, RegisteredTool>();
+    let core: Core | undefined;
+    const missingScheduler = () => new Error("pi-goal-x-lean: upstream goal scheduler integration is unavailable; review the pinned runtime before enabling goal continuation.");
     let sessionId: string | undefined;
     const delegation = createDelegationGuard(pi, { currentSessionId: () => sessionId });
     let unsubscribeGoalActivity: (() => void) | undefined;
@@ -58,7 +61,7 @@ export function createGoalFacade(upstream: Upstream = goal): Upstream {
       unsubscribeGoalActivity = pi.events.on(GOAL_ACTIVITY_QUERY, (data) => {
         const query = data as { sessionId?: string; reportActive?: () => void } | undefined;
         if (!query || query.sessionId !== sessionId || typeof query.reportActive !== "function") return;
-        const goal = core.state.goal;
+        const goal = core?.state.goal;
         if (goal?.status === "active" && goal.scheduler?.owner === sessionId) query.reportActive();
       });
     });
@@ -67,7 +70,16 @@ export function createGoalFacade(upstream: Upstream = goal): Upstream {
       unsubscribeGoalActivity = undefined;
       sessionId = undefined;
     });
-    upstream(new Proxy(pi, {
+    const capture: ExtensionAPI = new Proxy(pi, {
+      // The shell publishes the core before replaying session and turn events.
+      // Attach at that write, not when the first goal tool finishes loading.
+      set(target, property, value, receiver) {
+        if (property === "_goalCore" && receiver === capture) {
+          if (!delegation.attach(value)) throw missingScheduler();
+          core = value;
+        }
+        return Reflect.set(target, property, value, receiver);
+      },
       get(target, property) {
         if (property === "registerTool") return (tool: RegisteredTool) => {
           // New upstream tools stay functional and unmodified until reviewed.
@@ -87,13 +99,16 @@ export function createGoalFacade(upstream: Upstream = goal): Upstream {
         const member = Reflect.get(target, property, target);
         return typeof member === "function" ? member.bind(target) : member;
       },
-    }));
-    const core = (pi as unknown as { _goalCore: { state: { goal: { status: string; scheduler?: { owner: string } } | null } } })._goalCore;
-    if (!delegation.attach(core)) {
-      throw new Error("pi-goal-x-lean: upstream goal scheduler integration is unavailable; review the pinned runtime before enabling goal continuation.");
-    }
-    registerRouter(pi, originals);
-    registerStageGuidance(pi, core);
+    });
+    const finish = () => {
+      // Only the pinned shell may finish installation without a core.
+      if (upstream !== goal && !core) throw missingScheduler();
+      registerRouter(pi, originals);
+      registerStageGuidance(pi, { state: { get goal() { return core?.state.goal ?? null; } } });
+    };
+    const installing = upstream(capture);
+    if (installing) return installing.then(finish);
+    finish();
   };
 }
 

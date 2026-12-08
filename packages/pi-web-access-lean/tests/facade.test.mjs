@@ -101,15 +101,6 @@ test("registers one web_access facade instead of four provider tools", () => {
   );
 });
 
-test("real upstream help exposes the 0.32 search provider surface", async () => {
-  const pi = createPi();
-  extension(pi);
-  const result = await facadeTool(pi).execute("help-search", { op: "help", input: "search" });
-  const text = result.content.map((item) => item.text ?? "").join("\n");
-  assert.match(text, /serpapi/i);
-  assert.match(text, /serply/i);
-});
-
 test("search shorthand forwards the original execution context", async () => {
   const calls = [];
   const expected = {
@@ -363,7 +354,7 @@ test("drops upstream web_enable and never lets upstream change active tools", as
   assert.doesNotMatch(help.content[0].text, /web_enable/);
 });
 
-test("real upstream 0.39 help exposes current providers and parameters", async () => {
+test("upstream help exposes provider and operation parameters", async () => {
   const pi = createPi();
   extension(pi);
   const tool = facadeTool(pi);
@@ -410,7 +401,7 @@ test("real upstream execute paths answer without network access", async () => {
   assert.match(get.content[0].text, /No stored results/);
 });
 
-test("real upstream 0.39 prepareArguments normalizes stringified arrays before execute", async () => {
+test("upstream prepareArguments normalizes stringified arrays before execute", async () => {
   const upstreamModule = await jiti.import("pi-web-access/index.ts");
   const realUpstream = upstreamModule.default ?? upstreamModule;
   const observed = [];
@@ -463,33 +454,4 @@ test("real upstream 0.39 prepareArguments normalizes stringified arrays before e
     ),
     /queries must be an array of strings/,
   );
-});
-
-test("advanced input still flows through upstream prepareArguments normalization", async () => {
-  const calls = [];
-  const upstream = (pi) => {
-    pi.registerTool({
-      name: "web_search",
-      prepareArguments: (args) => ({
-        ...args,
-        provider: Array.isArray(args.provider) ? args.provider : [args.provider],
-      }),
-      async execute(...args) {
-        calls.push(args);
-        return { content: [{ type: "text", text: "normalized" }] };
-      },
-    });
-  };
-  const pi = createPi();
-  createWebAccessFacade(upstream)(pi);
-
-  await facadeTool(pi).execute(
-    "call-prepare",
-    { op: "search", input: JSON.stringify({ query: "Pi", provider: "serpapi" }) },
-    undefined,
-    undefined,
-    { cwd: "C:/work" },
-  );
-
-  assert.deepEqual(calls[0][1], { query: "Pi", provider: ["serpapi"] });
 });

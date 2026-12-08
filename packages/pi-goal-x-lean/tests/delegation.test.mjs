@@ -141,7 +141,9 @@ test("pinned upstream debug seam attaches; wrappers are narrow and missing seams
   const h = harness(t, { attach: false, active: false });
   const tools = [];
   Object.assign(h.pi, { registerTool: tool => tools.push(tool), registerCommand() {}, registerShortcut() {}, registerMessageRenderer() {} });
-  goal(h.pi);
+  const engine = await jiti.import(join(upstream, "pi-goal-x/extensions/goal-engine.ts"));
+  // Upstream exposes an eager engine argument for scheduler inspection in tests.
+  await goal(h.pi, {}, engine);
   assert.ok(h.pi._goalCore.scheduler instanceof GoalScheduler);
   const scheduler = h.pi._goalCore.scheduler;
   assert.equal(h.guard.attach(undefined), false);

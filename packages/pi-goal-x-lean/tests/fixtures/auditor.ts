@@ -1,7 +1,9 @@
 import goal from "pi-goal-x/extensions/goal.ts";
+import * as engine from "pi-goal-x/extensions/goal-engine.ts";
 import { createGoalFacade } from "../../index.ts";
 
-// Injection uses the upstream public dependency seam, loaded by Pi's own loader.
+// Pi loads the fixture through its real loader. Upstream’s eager test hook
+// supplies the engine and lets the facade attach before installation completes.
 // No provider, model registry, environment mutation or network is involved.
 let attempts = 0;
 export default createGoalFacade(pi => goal(pi, {
@@ -16,4 +18,4 @@ export default createGoalFacade(pi => goal(pi, {
     }
     return { approved: true, disapproved: false, output: "Fixture approval: verification inspected." };
   },
-}));
+}, engine));

@@ -38,6 +38,7 @@ export interface HostMemory {
   stage(proposal: HostProposal, snapshot: HostSnapshot): readonly SessionBoundaryDraft[];
   armRecovery(snapshot: HostSnapshot): Promise<boolean>;
   rejectOverflowedRecovery(snapshot: HostSnapshot): void;
+  recoveryArmed?(ctx: ExtensionContext): boolean;
   recoverContext(snapshot: HostSnapshot, messages: ContextEvent["messages"]): ContextEvent["messages"] | undefined;
 }
 

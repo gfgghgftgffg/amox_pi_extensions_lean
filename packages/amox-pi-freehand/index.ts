@@ -186,6 +186,7 @@ export default function freehand(pi: ExtensionAPI): void {
           memory.reject(snapshot.ctx.sessionManager, view.recovering, "The reduced request still exceeded the model window. Submit a new, shorter proposal.");
         }
       },
+      recoveryArmed: ctx => memory.recoveryArmed(ctx.sessionManager),
       recoverContext(snapshot, messages) {
         const drafts = memory.recoveryDrafts(snapshot.ctx.sessionManager, memoryOptions(snapshot));
         if (!drafts.length) return;

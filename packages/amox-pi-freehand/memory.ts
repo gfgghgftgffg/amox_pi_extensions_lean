@@ -223,15 +223,24 @@ export class FreehandMemory {
     this.rootDir = resolve(rootDir);
   }
 
-  private snapshot(session: MemorySession, options?: MemoryOptions): Snapshot {
-    const branch = session.getBranch();
+  private location(session: MemorySession, branch = session.getBranch()) {
     const sessionKey = digest(session.getSessionId());
     const scope = digest([sessionKey, branchKey(branch, session.getEntries())]);
     const dir = join(this.rootDir, sessionKey, scope);
+    return { scope, statePath: join(dir, "state.json"), transcriptPath: join(dir, "transcript.jsonl") };
+  }
+
+  recoveryArmed(session: MemorySession): boolean {
+    const state = readState(this.location(session).statePath);
+    return !!state.approved && state.approved.id === state.recovering;
+  }
+
+  private snapshot(session: MemorySession, options?: MemoryOptions): Snapshot {
+    const branch = session.getBranch();
+    const location = this.location(session, branch);
     const projected = session.buildSessionProjection().entries;
     return {
-      scope, branch, projected,
-      statePath: join(dir, "state.json"), transcriptPath: join(dir, "transcript.jsonl"),
+      ...location, branch, projected,
       targets: buildTargets(branch, projected, new Set(options?.protectedIds)),
     };
   }

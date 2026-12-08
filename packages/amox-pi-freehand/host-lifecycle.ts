@@ -168,7 +168,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
   // after that request succeeds. Neither operation needs a model summarizer.
   pi.on("context", (event, ctx) => {
     recoveryApplied = false;
-    if (!active(ctx)) return;
+    if (!active(ctx) || adapters.memory.recoveryArmed?.(ctx) === false) return;
     const messages = adapters.memory.recoverContext(hostSnapshot(ctx), event.messages);
     if (messages) {
       recoveryApplied = true;

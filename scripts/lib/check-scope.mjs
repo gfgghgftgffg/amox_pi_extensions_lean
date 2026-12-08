@@ -26,6 +26,12 @@ function dependencyClosure(lock, entry) {
   visit(entry.path); return seen;
 }
 
+export const rootToolTotalsRow = /(^\| (?:Upstream tool definitions \| Lean tool definitions|上游工具定义 \| Lean 工具定义) \|\r?\n\| :---: \| :---: \|\r?\n)\| \*\*[\d,]+\*\* \| \*\*[\d,]+\*\* \|$/m;
+
+function withoutRootCounts(text) {
+  return text?.replace(/\d+(?:\.\d+)?%/g, "#%").replace(rootToolTotalsRow, "$1<tool totals>");
+}
+
 // Metadata generated for a single package must not itself force a full suite.
 // Unknown/shared changes and dependencies used by multiple packages expand it.
 export function scopeFromChanges({ entries, paths, before, after }) {
@@ -38,7 +44,7 @@ export function scopeFromChanges({ entries, paths, before, after }) {
     if (owner) { ids.add(owner.id); continue; }
     if (generated.has(path)) continue;
     if (["README.md", "README.zh-CN.md"].includes(path)
-      && before[path]?.replace(/\d+(?:\.\d+)?%/g, "#%") === after[path]?.replace(/\d+(?:\.\d+)?%/g, "#%")) continue;
+      && withoutRootCounts(before[path]) === withoutRootCounts(after[path])) continue;
     expand(`shared file: ${path}`);
   }
   if (!equal(withoutVersion(before.root), withoutVersion(after.root))) expand("shared root configuration");
@@ -80,9 +86,8 @@ function git(repoRoot, args) {
   return execFileSync("git", ["-C", repoRoot, "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8", maxBuffer: 20_000_000, stdio: ["ignore", "pipe", "pipe"] });
 }
 
-// Every package is released on its own version, so a version increase is the
-// release request. A published file may only change together with such an
-// increase; otherwise the change would never reach npm.
+// A version increase requests an npm release. Existing package READMEs can be
+// edited on GitHub and ship with the next package release.
 export function validateReleaseChanges(repoRoot, baseRef) {
   const { manifest } = workspaceVersions(repoRoot);
   const previousFiles = new Set(git(repoRoot, ["ls-tree", "-r", "--name-only", baseRef]).trim().split(/\r?\n/));
@@ -103,8 +108,10 @@ export function validateReleaseChanges(repoRoot, baseRef) {
     const files = new Set([...sources, "package.json", "index.ts", "LICENSE", "README.md", "README.zh-CN.md", "MAINTENANCE.md"]);
     if (previousFiles.has(`${entry.path}/core.ts`) || existsSync(join(repoRoot, entry.path, "core.ts"))) files.add("core.ts");
     for (const file of files) {
-      if (!previousFiles.has(`${entry.path}/${file}`) || !existsSync(join(repoRoot, entry.path, file))
-        || git(repoRoot, ["show", `${baseRef}:${entry.path}/${file}`]) !== readFileSync(join(repoRoot, entry.path, file), "utf8")) {
+      const path = `${entry.path}/${file}`;
+      const presentInBoth = previousFiles.has(path) && existsSync(join(repoRoot, path));
+      if (presentInBoth && (file === "README.md" || file === "README.zh-CN.md")) continue;
+      if (!presentInBoth || git(repoRoot, ["show", `${baseRef}:${path}`]) !== readFileSync(join(repoRoot, path), "utf8")) {
         throw new Error(`Published package changed without a version bump: ${entry.id}/${file}`);
       }
     }

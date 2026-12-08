@@ -37,9 +37,15 @@ test("daily measurements refresh both languages without adding version metadata"
     const totals = snapshot.lean[entry.packageName].totals;
     const metric = entry.modelVisibleMetrics ? "modelVisibleProxyTokens" : "registeredProxyTokens";
     totals[metric] += 1;
+    if (metric !== "registeredProxyTokens") totals.registeredProxyTokens += 1;
+    snapshot.upstream[entry.upstreamPackage].totals.registeredProxyTokens += 1;
     writeFileSync(join(repo, "maintenance/tool-contracts.json"), JSON.stringify(snapshot));
     measureDocs(repo, next);
+    const measured = next.packages.filter(item => item.maintenanceMode !== "manual-fork" && item.toolContract !== false);
+    const upstreamTotal = measured.reduce((total, item) => total + snapshot.upstream[item.upstreamPackage].totals.registeredProxyTokens, 0);
+    const leanTotal = measured.reduce((total, item) => total + snapshot.lean[item.packageName].totals.registeredProxyTokens, 0);
     for (const file of ["README.md", "README.zh-CN.md"]) {
+      assert.ok(readFileSync(join(repo, file), "utf8").includes(`| **${upstreamTotal.toLocaleString("en-US")}** | **${leanTotal.toLocaleString("en-US")}** |`));
       assert.ok(readFileSync(join(repo, entry.path, file), "utf8").includes(
         `| ${entry.packageName} | ${totals[metric]} |`));
     }

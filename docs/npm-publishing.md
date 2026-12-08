@@ -8,6 +8,7 @@ The repository contains seven independent extension packages, and the [Release w
 
 - **Per-package versioning & tags** — Every npm package tracks its own version and publishes under its own `<packageName>@<version>` Git tag and GitHub Release. The root monorepo `package.json` stays `"private": true` at `0.0.0` and never identifies a release.
 - **Selective packing & upload** — A package becomes a release candidate only when its version advances past its latest `<packageName>@<version>` tag (packages without a dedicated tag fall back to the newest legacy `vX.Y.Z` batch tag as their initial baseline). Untouched packages are neither packed, queried against the registry, nor re-uploaded, and `.release-assets/assets.json` records each archive's exact package version and hashes.
+- Edits to existing READMEs can go straight to `main`. GitHub displays them immediately, and npm picks them up with the next package release.
 - **Unified verification scope** — Local checks, exact-head three-platform PR CI, and Release verification share the same change-scope analyzer. When a `main` push carries release candidates, Release acts as the sole three-platform verifier for that merged SHA while ordinary `main`-push CI delegates instead of running a duplicate matrix (non-release pushes to `main` still run standard CI). Changes to shared scripts or dependencies widen verification coverage without publishing unaffected packages.
 
 ## Trusted Publisher Configuration

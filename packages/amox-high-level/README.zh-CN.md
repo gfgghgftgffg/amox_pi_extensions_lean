@@ -73,29 +73,51 @@ Refactor the parser and explain the trade-offs +hl
 
 `/hl-status` 查看当前状态和操作；`/hl-settings` 修改模式、模型、思考等级、阈值、超时和 Prompt。
 
-### 示例（English example）
+### 终端里的卡片
 
-Input:
+这张 Pi 实机截图里，CUDA 的完整回复下方有一张四条要点的 High Level 卡片。安装 pi-starline 后，可以点击底栏的 `HL` 打开菜单。
+
+[![Pi 终端展示 CUDA 的完整回复，下方是 High Level 摘要卡片，底栏有 HL 状态。](https://amox.cc/images/pi/my-pi-example.png)](https://amox.cc/images/pi/my-pi-example.png)
+
+### 用 `+hl` 生成摘要
+
+在 Pi 能读到文档项目的会话里，可以让它说明搜索索引和检查结果。
 
 ```text
-We need to cut cold-start latency in the image pipeline. Compare the two caching
-approaches and recommend one, with the main trade-off. +hl
+解释文档搜索索引是怎么工作的，哪些检查已经通过，还有什么需要测试。 +hl
 ```
 
-未启用 pi-starline 时，总结请求运行期间会在编辑器上方显示 4 行动态等待卡片，完成后自动清除。可通过 `/hl-settings` 中的 **Waiting animation** 关闭。
+下面是官网文档搜索示例的中文译文。原版见[项目网站](https://amox.cc/pi/#pi-high-level)。
+
+<details>
+<summary>展开原始回复</summary>
+
+示例项目现在会在构建时索引文档，记录每个小节的标题、所属页面标题和 URL。搜索结果会显示页面标题和匹配的小节标题，点进去可以直接到对应的锚点。构建成功，键盘导航检查也已通过。目前只报告了这两项检查结果。
+
+同一页可能有多处匹配。显示小节标题后，读者打开页面前就能判断哪一段更相关。锚点链接可以直接跳到相关段落，省去在整页里查找的时间。
+
+索引由构建生成。修改源文档中的标题、小节或锚点后，旧的索引记录会保留到下一次构建。重新构建会生成新的小节数据，让搜索结果跟上文档的变化。
+
+后续可以检查重复的小节标题、改名的锚点和空查询。重复标题用来检查结果是否还能区分；改名的锚点用来检查链接是否仍能到达正确段落；空查询用来检查没有搜索词时的界面表现。这些检查还没有完成记录。
+
+</details>
+
+#### High Level 卡片
+
+- 文档索引在构建时生成，保存页面标题、小节标题和 URL。搜索结果显示两个标题，并链接到小节锚点。
+- 已报告通过的检查只有构建和键盘导航。
+- 小节标题可以区分同一页的多条结果，锚点链接可以直接跳到相关段落。
+- 修改源文档后需要重新构建，搜索索引才会更新。
+- 重复标题、改名的锚点和空查询是建议补测的场景。
+
+用 `/hl-history` 可以在当前会话的各个分支里找回卡片。选择 **Open original** 会跳到原始回复，选择 **Regenerate** 会按当前设置重新生成摘要。
+
+### 等待动画
+
+未启用 pi-starline 时，独立的摘要请求会在编辑器上方显示等待动画，请求结束后动画自动消失。可在 `/hl-settings` 的 **Waiting animation** 选项里关闭。
 
 ![高层总结等待动画（抬爪）](assets/wait-animation-rest.png)
 ![高层总结等待动画（拍桌）](assets/wait-animation-tap.png)
-
-原始回复可能很长，卡片保持简短：
-
-```text
-- Moved the decoded-image cache from disk to an in-process LRU.
-- Cold starts now skip repeated decode work; memory grows with the active set.
-- Trade-off: faster warm starts for a bounded increase in RSS.
-```
-
-用 `/hl-history` 可以查看完整卡片、回到原始回复，或按当前设置重新生成摘要。
 
 ## 命令
 

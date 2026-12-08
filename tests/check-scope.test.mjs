@@ -23,8 +23,9 @@ test("single upstream changes select only their owner; shared code and shared de
     after.root.scripts.test = "changed";
     assert.equal(scopeFromChanges({ entries, before, after, paths: ["package.json"] }).full, true);
 
-    const docBefore = { ...structuredClone(before), "README.md": "Saved **96.0%**\n" };
-    const docAfter = structuredClone(docBefore); docAfter["README.md"] = "Saved **97.0%**\n";
+    const totalsTable = "| Upstream tool definitions | Lean tool definitions |\n| :---: | :---: |\n";
+    const docBefore = { ...structuredClone(before), "README.md": "Saved **96.0%**\n\n" + totalsTable + "| **10,000** | **400** |\n" };
+    const docAfter = { ...docBefore, "README.md": "Saved **97.0%**\n\n" + totalsTable + "| **10,100** | **303** |\n" };
     assert.equal(scopeFromChanges({ entries, before: docBefore, after: docAfter, paths: [`packages/${web}/index.ts`, "README.md"] }).full, false);
     docAfter["README.md"] += "Changed shared instructions";
     assert.equal(scopeFromChanges({ entries, before: docBefore, after: docAfter, paths: [`packages/${web}/index.ts`, "README.md"] }).full, true);
@@ -67,7 +68,7 @@ function bumpWeb(f) {
   f.write(`packages/${web}/index.ts`, readFileSync(join(f.root, `packages/${web}/index.ts`), "utf8") + "\n// fixture change\n");
 }
 
-test("exact-base integration scopes a single independent release and rejects unversioned published changes", () => {
+test("exact-base integration accepts package README edits without a version bump", () => {
   const f = releaseFixture();
   try {
     const base = f.commit(); bumpWeb(f);
@@ -76,11 +77,13 @@ test("exact-base integration scopes a single independent release and rejects unv
     assert.equal(loadCheckScope(f.root, base).full, false);
     assert.equal(loadCheckScope(f.root, undefined).full, true);
     assert.equal(loadCheckScope(f.root, "0".repeat(40)).full, true);
-    const path = `packages/${todo}/README.md`, original = readFileSync(join(f.root, path), "utf8");
-    f.write(path, original + "\nPublished change without a bump\n");
-    assert.throws(() => loadCheckScope(f.root, base), /Published package changed without a version bump: rpiv-todo-lean\/README\.md/);
-    f.write(path, original);
+    for (const file of ["README.md", "README.zh-CN.md"]) {
+      const path = `packages/${todo}/${file}`;
+      f.write(path, readFileSync(join(f.root, path), "utf8") + "\nUpdated usage example\n");
+    }
     assert.doesNotThrow(() => validateReleaseChanges(f.root, base));
+    assert.deepEqual(loadCheckScope(f.root, base).packageIds, [web, todo]);
+    assert.equal(loadCheckScope(f.root, base).full, false);
   } finally { f.cleanup(); }
 });
 

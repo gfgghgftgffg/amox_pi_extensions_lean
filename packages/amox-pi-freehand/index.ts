@@ -134,6 +134,7 @@ export default function freehand(pi: ExtensionAPI): void {
         return { path: view.transcriptPath, protocol: memoryPrompt(view), scope: view.scope, rangeView: view.rangeView,
           rows: view.rows, receipts: view.receipts, newReceiptIds: view.newReceiptIds, hasOpenProposal: !!(view.approved || view.pending) };
       },
+      recall: (ctx, scope, id, offset, limit) => memory.recallPage(ctx.sessionManager, scope, id, offset, limit),
       submit(snapshot, proposal) {
         const view = synchronize(snapshot, { proposal });
         if (view.pending?.id !== proposal.id) {

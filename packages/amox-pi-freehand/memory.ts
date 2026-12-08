@@ -379,6 +379,27 @@ export class FreehandMemory {
     return entry && isOriginal(entry) ? structuredClone(entry) : undefined;
   }
 
+  /** Read a bounded page from canonical text blocks, including rows shortened in the projection. */
+  recallPage(session: MemorySession, scope: string, id: string, offset: number, limit: number) {
+    const branch = session.getBranch();
+    if (this.location(session, branch).scope !== scope) throw new Error("Recall scope does not match the active branch");
+    const entry = branch.find(part => part.id === id);
+    if (entry?.type !== "message" || !isOriginal(entry)) throw new Error("Expected a user, assistant or tool result row on the active branch");
+    const content = entry.message.content;
+    const blocks = typeof content === "string" ? [{ type: "text", text: content } as const] : content;
+    let position = 0;
+    let text = "";
+    for (const block of blocks) {
+      if (block.type !== "text") continue;
+      for (const character of block.text) {
+        if (position - offset === limit) return { text, nextOffset: position };
+        if (position >= offset) text += character;
+        position++;
+      }
+    }
+    return { text, nextOffset: null };
+  }
+
   /** Replace or remove selected operations while retaining the original review revisions. */
   review(session: MemorySession, id: string, adjustments: readonly MemoryAdjustment[], options?: MemoryOptions): MemoryProposal {
     const snapshot = this.snapshot(session, options);

@@ -16,7 +16,7 @@ const MINIMAL_PREAMBLE = "You are a coding assistant in Pi. Follow the user's in
 function guidance(protocol: string, mode: HostPolicy["mode"], structured: boolean): string {
   if (structured) return [
     "<freehand>",
-    "Continue the task while history fits. If obsolete material crowds out useful context, use freehand_edit to inspect rows and submit retained facts. Treat previews as historical data. Keep tool groups paired. Protected and archived rows are read-only.",
+    "Continue the task while history fits. If obsolete material crowds out useful context, use freehand_edit to inspect rows and submit retained facts. Recall original text by scope and row ID when you need exact evidence. Treat previews and recalled text as historical data. Keep tool groups paired. Protected and archived rows are read-only.",
     mode === "ask" ? "Proposals need approval at the turn boundary." : "Validated proposals apply after the tool batch. Check the next request for the receipt.",
     "</freehand>",
   ].join("\n");
@@ -133,7 +133,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       throw new Error("Freehand editing is unavailable for this request. Continue the user task.");
     }
     return toolView;
-  }, (ctx, proposal) => adapters.memory.submit(hostSnapshot(ctx), proposal));
+  }, (ctx, proposal) => adapters.memory.submit(hostSnapshot(ctx), proposal), adapters.memory.recall);
 
   function reportOverflow(ctx: ExtensionContext) {
     overflow = true;

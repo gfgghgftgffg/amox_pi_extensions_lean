@@ -75,6 +75,8 @@ In the research worktree, with the extension loaded, start Pi with `--tools bash
 
 `freehand_edit` with `{"action":"inspect"}` returns the latest eight row previews from the current branch. Use one-based `start` and `limit` (up to 20) to page. Submit one batch with `action: "submit"`, the returned `scope`, and `edits` containing row `id`, `rev`, and `op`. `summary` and `replace` also take `text`. The backend checks revisions and protected rows, then applies approved edits at a successful turn boundary. The tool accepts no file paths.
 
+To quote an original user, assistant, or tool result row, call `{"action":"recall","scope":"SCOPE","id":"ROW_ID","offset":0,"limit":1024}` with values from `inspect`. `offset` counts Unicode code points from zero. `limit` defaults to 1024 and allows up to 4096. The first result block gives `nextOffset` (`null` at the end). The second contains the literal text, including quotations, with only text blocks included. Recall leaves the row’s current edit in place.
+
 ## Compatibility
 
 Freehand uses Pi’s active tools. A shell or the `read` and `edit` pair can submit edits. It preserves project instructions, skills, Goal state and other extensions’ prompt sections. While enabled it takes over Pi’s automatic compaction. Autoresearch manages context during an active experiment loop. Freehand resumes when the experiment pauses or stops. Marked subagent children keep their own context handling.

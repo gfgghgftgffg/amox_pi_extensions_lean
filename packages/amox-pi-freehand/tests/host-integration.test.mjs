@@ -259,6 +259,86 @@ for (const scenario of ["apply", "foreign scope", "stale revision", "protected r
   });
 }
 
+const callResult = (request, id) => request.messages.find(message => message.toolCallId === id);
+
+withSession("recall pages quoted original evidence after summary and returns only public message text", async ({ session, pi, script, requests }) => {
+  pi.setActiveTools(["bash", "freehand_edit"]);
+  const userText = 'Find the "reason"';
+  const prefix = "x".repeat(300);
+  const quote = '「鍵」 "missing"';
+  let row;
+  let scope;
+  script((request, n) => {
+    if (n === 1) return { calls: [
+      { type: "thinking", thinking: "private reasoning", thinkingSignature: "opaque signature" },
+      { type: "text", text: 'Read the "log"', textSignature: "opaque text signature" },
+      bash("source", `printf '%s' '${prefix}🧪${quote}'`),
+    ] };
+    if (n === 2) return { calls: [freehandCall("inspect", { action: "inspect" })] };
+    if (n === 3) {
+      const page = JSON.parse(callResult(request, "inspect").content[0].text);
+      scope = page.scope;
+      row = page.rows.find(r => r.role === "toolResult");
+      assert.equal(row.preview, prefix.slice(0, 280));
+      const recallRole = role => freehandCall(role, { action: "recall", scope, id: page.rows.find(r => r.role === role).id });
+      return { calls: [recallRole("user"), recallRole("assistant"), freehandCall("shorten", { action: "submit", scope,
+        edits: [{ id: row.id, rev: row.rev, op: "summary", text: compacted }] })] };
+    }
+    if (n === 4) {
+      assert.equal(callResult(request, "source").content[0].text, compacted);
+      return { calls: [freehandCall("first-page", { action: "recall", scope, id: row.id, offset: prefix.length, limit: 1 })] };
+    }
+    if (n === 5) {
+      const { nextOffset } = JSON.parse(callResult(request, "first-page").content[0].text);
+      assert.equal(nextOffset, prefix.length + 1);
+      return { calls: [freehandCall("last-page", { action: "recall", scope, id: row.id, offset: nextOffset })] };
+    }
+    return { text: "Done" };
+  });
+  await session.prompt(userText);
+  const last = requests.at(-1);
+  for (const [id, offset, nextOffset, text] of [
+    ["user", 0, null, userText], ["assistant", 0, null, 'Read the "log"'],
+    ["first-page", prefix.length, prefix.length + 1, "🧪"], ["last-page", prefix.length + 1, null, quote],
+  ]) {
+    const result = callResult(last, id);
+    assert.equal(result.isError, false);
+    assert.deepEqual(result.content.map(block => block.text), [JSON.stringify({ offset, nextOffset }), text]);
+  }
+  assert.equal(callResult(last, "source").content[0].text, compacted);
+  const edits = session.sessionManager.getBranch().filter(entry => entry.type === "context_edit");
+  assert.deepEqual(edits.map(entry => entry.targetId), [row.id]);
+});
+
+withSession("recall rejects foreign scopes, sibling IDs, invalid IDs and private rows", async ({ session, pi, script, requests }) => {
+  pi.setActiveTools(["freehand_edit"]);
+  script((_request, n) => n === 1 ? { calls: [freehandCall("initial", { action: "inspect" })] } : { text: "Sibling evidence" });
+  await session.prompt("Shared request");
+  const initial = JSON.parse(callResult(requests.at(-1), "initial").content[0].text);
+  const sharedId = initial.rows.find(row => row.role === "user").id;
+  const siblingId = session.sessionManager.getLeafId();
+  await session.navigateTree(sharedId);
+  session.sessionManager.appendCustomMessageEntry("private-fixture", "private extension data", false);
+  script((request, n) => {
+    if (n === 3) return { calls: [freehandCall("current", { action: "inspect" })] };
+    if (n !== 4) return { text: "Done" };
+    const { scope, rows } = JSON.parse(callResult(request, "current").content[0].text);
+    assert.notEqual(scope, initial.scope);
+    const recall = (callId, id, overrides = {}) => freehandCall(callId, { action: "recall", scope, id, ...overrides });
+    return { calls: [recall("foreign", sharedId, { scope: initial.scope }), recall("sibling", siblingId),
+      recall("invalid", "../../state.json"), recall("private", rows.find(row => row.role === "custom_message").id),
+      recall("oversize", sharedId, { limit: 4097 })] };
+  });
+  await session.prompt("Recall evidence");
+  for (const [id, reason] of [["foreign", /scope does not match/], ["sibling", /active branch/], ["invalid", /active branch/],
+    ["private", /active branch/], ["oversize", /4096/]]) {
+    const result = callResult(requests.at(-1), id);
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, reason);
+  }
+  assert.ok(!session.sessionManager.getBranch().some(entry => entry.type === "context_edit"));
+});
+
 withSession("selected structured tool declines when Freehand is off", async ({ session, pi, requests, script, isolated }) => {
   pi.setActiveTools(["freehand_edit"]);
   script((_req, n) => n === 1 ? { calls: [freehandCall("off", { action: "inspect" })] } : { text: "Done" });

@@ -135,12 +135,13 @@
         "host-adapter.ts",
         "host-autoresearch.ts",
         "host-lifecycle.ts",
+        "structured-tool.ts",
         "memory-model.ts",
         "memory.ts",
         "ui-review.ts",
         "ui.ts"
       ],
-      "registeredTools": []
+      "registeredTools": ["freehand_edit"]
     },
     {
       "id": "pi-task-router-lean",

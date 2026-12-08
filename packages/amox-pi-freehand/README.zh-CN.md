@@ -75,6 +75,8 @@ node scripts/install-extension.mjs amox-pi-freehand
 
 `freehand_edit` 的 `{"action":"inspect"}` 返回当前分支最近八条记录的预览。用从 1 开始的 `start` 和 `limit`（最多 20 条）分页。提交时使用 `action: "submit"`，传入返回的 `scope`，以及包含 `id`、`rev` 和 `op` 的 `edits` 数组。`summary` 和 `replace` 还需提供 `text`。后端校验版本和受保护条目，在成功的回合边界应用获批的编辑。该工具不接受文件路径。
 
+要引用用户、助手或工具结果的原文，用 `inspect` 返回的 `scope` 和行 ID 调用 `{"action":"recall","scope":"SCOPE","id":"ROW_ID","offset":0,"limit":1024}`。`offset` 从 0 开始，按 Unicode 码点计数。`limit` 默认为 1024，上限为 4096。结果第一块中的 `nextOffset` 给出下页起点，到末尾时为 `null`。第二块仅包含原始文本块的内容，保留引号。读取后，该行已生效的编辑保持不变。
+
 ## 兼容性
 
 Freehand 使用 Pi 当前启用的工具，可通过 shell 或 `read` 和 `edit` 提交方案。项目指令、skills、Goal 状态和其他扩展的提示仍然生效。Freehand 启用期间接管 Pi 的自动压缩。Autoresearch 实验循环运行时由它管理上下文，暂停或结束后 Freehand 恢复。标记为子代理的会话沿用自身的上下文管理方式。

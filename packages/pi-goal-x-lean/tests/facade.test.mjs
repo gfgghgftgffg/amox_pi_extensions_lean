@@ -252,3 +252,19 @@ test("Pi 1.7 stage guidance reflects draft, lifecycle and task availability with
   core.state.goal = null;
   assert.equal(await guidance(), undefined, "tombstoned drafts do not keep guidance alive");
 });
+
+test("facade waits for async shell registrations and guards core publication before replay", async () => {
+  const tools = [];
+  const pi = { on() {}, registerTool(tool) { tools.push(tool); } };
+  const core = makeCore(), unwrapped = core.scheduler.schedule;
+  const installing = createGoalFacade(async capture => {
+    await Promise.resolve();
+    capture.registerTool({ name: "get_goal", parameters: {} });
+    capture._goalCore = core;
+    assert.equal(pi._goalCore, core);
+    assert.notEqual(core.scheduler.schedule, unwrapped, "scheduler is wrapped before upstream can replay startup events");
+  })(pi);
+  assert.deepEqual(tools, []);
+  await installing;
+  assert.deepEqual(tools.map(tool => tool.name), ["get_goal", "goal"]);
+});

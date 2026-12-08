@@ -4,7 +4,7 @@ Keep this file in English.
 
 ## Upstream Baseline and Packaging
 
-- **Original repository facade** — `@gfgghgftgffg/pi-goal-x-lean` depends on exact `pi-goal-x@0.35.6`; it does not copy the engine. There is no external lean-author repository for this package.
+- **Original repository facade** — `@gfgghgftgffg/pi-goal-x-lean` depends on exact `pi-goal-x@0.36.0`; it does not copy the engine. There is no external lean-author repository for this package.
 - **SHA-512 npm source verification** — Because published `pi-goal-x` releases carry no npm `gitHead` field, daily maintenance compares exact npm tarballs with SHA-512 integrity rather than inferring a Git commit or tag.
 - **Host & file contracts** — Local development verification targets Pi `1.7.0`, and the facade requires Pi `>=1.7.0 <2.0.0` (upstream allows `>=1.4.0 <2.0.0`). Helper modules (`index.ts`, `router.ts`, `integration.ts`, `delegation.ts` — notably `router.ts`) are declared published sources and must remain synchronized across `maintenance/manifest.json` (`sourceFiles`), `package.json` (`files`), and the npm archive validator.
 
@@ -52,6 +52,12 @@ python3 scripts/measure-goal-provider.py  # requires tiktoken==0.12.0
 `tests/fixtures/provider-baseline.json` stores the pre-router lean baseline tokenized with `tiktoken==0.12.0` (`gpt-4o`) against canonicalized loopback request bodies.
 
 ## Upstream Review History
+
+### 0.35.6 → 0.36.0
+
+- Compared the exact SHA-512-recorded npm artifacts in `sources.json`; no packaged changelog. `extensions/goal.ts` remains the published entrypoint, but asynchronously loads `dist/shell.js` from the npm install; peers and Node floor are unchanged. `goal-shell.ts` installs the light profile and defers `goal-engine.ts` until goal work, a command, a tool, or RPC needs it. The facade waits for shell registrations and validates/attaches `schedule` and `claim` when the shell assigns `_goalCore`, before it restores the session or replays run events. Activity queries and stage guidance read the optional live core without forcing startup. Child registrations remain filter-only.
+- The seven native definitions move to `goal-tool-defs.ts`; `goal-startup.ts` owns the fixed task-dependent profile and lazy RPC transport. Do not restore `goal-tool-names.ts` or `goal-rpc-bootstrap.ts`. `goal-core-tools.ts` still returns compact `get_goal` text and separate `details.goal` / success-only `details.page`; lazy terminal rendering does not change those payloads. No router tool or argument migration.
+- `goal-events.ts` adds best-effort `goal_cache_warning` events with goal ID and numeric `pct`, `prompt`, and `read` from `goal-cache-stats.ts` to the existing goal ledger. This adds no prompt or trace text to that record, no new default session entry, and no storage location change. The existing Claude Bridge session retention path is unchanged. Explicitly syncing the goal pool also transfers its ledger; the default sync paths and fork baseline are untouched.
 
 ### 0.35.5 → 0.35.6 — owner approved
 

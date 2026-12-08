@@ -1,12 +1,13 @@
 # Local upstream maintenance
 
-Base: c87f9de34f2dec0ec94aaf3e910c9716309ddcdb
-Release after verified merge: @gfgghgftgffg/pi-goal-x-lean@0.1.11
+Base: a825f322c5366edac005dd5f60760c8dabb0222b
+Release after verified merge: @gfgghgftgffg/pi-goal-x-lean@0.1.12
 
-<!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.11:start -->
-- Update Claude Bridge prompts for active goals to keep request prefixes stable and omit live usage and idle countdowns.
-- Preserve goal notes in the Pi session on Claude Bridge. Session sync can include task evidence and auditor excerpts after compaction.
-<!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.11:end -->
+<!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.12:start -->
+- Load the new upstream Goal engine on demand, while keeping the seven native operations available through the existing two-tool model surface.
+- Preserve subagent isolation and background-work holds by attaching the scheduler guard before the upstream shell replays session and turn events.
+- Keep cache-drop diagnostics in the existing goal ledger; the new entries contain usage numbers, not prompt text, and do not change default sync paths.
+<!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.12:end -->
 
 Source review: [agent-review.md](agent-review.md).
 

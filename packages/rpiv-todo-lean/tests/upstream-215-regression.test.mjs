@@ -45,6 +45,9 @@ test("compact schema preserves upstream validation and does not mutate the upstr
   assert.equal(JSON.stringify(TodoParamsSchema), original);
   assert.ok(TodoParamsSchema.properties.subject.description);
   assert.deepEqual(Object.keys(tool.parameters.properties), Object.keys(TodoParamsSchema.properties));
+  assert.deepEqual(tool.parameters.required, TodoParamsSchema.required);
+  assert.deepEqual(tool.parameters.properties.action.enum, TodoParamsSchema.properties.action.enum);
+  assert.deepEqual(tool.parameters.properties.status.enum, TodoParamsSchema.properties.status.enum);
   assert.deepEqual(Object.keys(tool.parameters.properties.tasks.items.properties), Object.keys(TodoParamsSchema.properties.tasks.items.properties));
   for (const args of [
     { action: "list" },

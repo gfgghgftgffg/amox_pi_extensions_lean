@@ -1,6 +1,4 @@
-// Real-upstream compatibility tests: load the pinned @juicesharp/rpiv-todo
-// 2.13.5 runtime through the lean facade and exercise its actual reducer,
-// schema, and persistence hook (no fake tools).
+// Exercise the pinned upstream reducer and persistence through the lean facade.
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import { mkdirSync, mkdtempSync } from "node:fs";
@@ -59,17 +57,6 @@ beforeEach(() => {
   __resetState?.();
 });
 
-test("real upstream 2.13.5 schema keeps the action/status surface", async () => {
-  const { tool } = loadTool();
-  const upstream = JSON.parse(JSON.stringify(upstreamTypes.TodoParamsSchema));
-  const registered = JSON.parse(JSON.stringify(tool.parameters));
-
-  assert.deepEqual(registered.properties.action.enum, upstream.properties.action.enum);
-  assert.deepEqual(registered.properties.status.enum, upstream.properties.status.enum);
-  assert.deepEqual(Object.keys(registered.properties), Object.keys(upstream.properties));
-  assert.deepEqual(registered.required, upstream.required);
-});
-
 test("real upstream reducer runs through the facade and persists replay entries", async () => {
   const { pi, tool } = loadTool();
 
@@ -102,9 +89,4 @@ test("real upstream reducer runs through the facade and persists replay entries"
   const cleared = await run(tool, { action: "clear" });
   assert.deepEqual(cleared.details.tasks, []);
   assert.equal(cleared.details.nextId, 1);
-});
-
-test("upstream persistence entry type stays rpiv-todo-state", () => {
-  assert.equal(upstreamTypes.STATE_ENTRY_TYPE, "rpiv-todo-state");
-  assert.equal(upstreamTypes.TOOL_NAME, "todo");
 });

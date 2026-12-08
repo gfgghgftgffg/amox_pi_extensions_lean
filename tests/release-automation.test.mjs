@@ -89,7 +89,7 @@ test("model credentials are required and compatible endpoint config never execut
   assert.throws(() => modelConfig({ ...config, api: "arbitrary-program" }), /API/);
 });
 
-for (const packageIds of [undefined, ["amox-pi-sync"]]) test(`release assets bind ${packageIds ? "the independently versioned sync release" : "all six package releases"} and reject tampering`, () => {
+for (const packageIds of [undefined, ["amox-pi-sync"]]) test(`release assets bind ${packageIds ? "the independently versioned sync release" : "all packages in the manifest"} and reject tampering`, () => {
   const fixture = releaseFixture(packageIds ? { versions: { "amox-pi-sync": "0.1.0" } } : {}), root = fixture.root;
   const dir = mkdtempSync(join(tmpdir(), "amox-release-assets-test-"));
   try {

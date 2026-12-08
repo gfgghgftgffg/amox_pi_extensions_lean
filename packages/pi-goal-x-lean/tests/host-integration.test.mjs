@@ -46,7 +46,7 @@ for (const [scenario, title] of [
 ]) {
   test(title, { timeout: 130_000 }, () => runScenario("host-scenarios.mjs", scenario));
 }
-test("upstream-parity for external objective edits, including the pinned release snapshot limitation", { timeout: 260_000 }, t => {
+test("the facade matches upstream after an external objective edit and refresh", { timeout: 260_000 }, t => {
   const observations = {};
   const prefix = "goal-refresh upstream-parity observation: ";
   for (const entry of ["upstream", "facade"]) {
@@ -57,7 +57,7 @@ test("upstream-parity for external objective edits, including the pinned release
     t.diagnostic(`${entry}: ${JSON.stringify(observations[entry])}`);
   }
   assert.deepEqual(observations.facade, observations.upstream,
-    "facade get_goal content and objective/status must match the original entry's pinned snapshot limitation");
+    "facade get_goal content and state must match the upstream entry");
 });
 
 for (const [name, flags] of [

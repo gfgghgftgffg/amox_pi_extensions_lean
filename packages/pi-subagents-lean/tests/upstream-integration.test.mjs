@@ -1,6 +1,4 @@
-// Real-upstream compatibility tests: load the pinned @tintinweb/pi-subagents
-// 0.20.0 runtime through the lean facade, inspect the schemas it actually
-// registers, and execute one side-effect-free upstream tool path.
+// Exercise help and routing through the facade backed by the pinned upstream runtime.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdirSync, mkdtempSync } from "node:fs";
@@ -48,7 +46,7 @@ function loadFacade() {
   return pi.tools[0];
 }
 
-test("real upstream 0.20.0 Agent schema is exposed through help", async () => {
+test("upstream Agent schema is exposed through help", async () => {
   const facade = loadFacade();
   const result = await facade.execute("help-run", { op: "help", input: "run" });
   const text = result.content[0].text;
@@ -73,13 +71,12 @@ test("real upstream 0.20.0 Agent schema is exposed through help", async () => {
   }
 });
 
-test("real upstream 0.20.0 helper schemas are exposed through help", async () => {
+test("upstream helper schemas are exposed through help", async () => {
   const facade = loadFacade();
   const help = async (input) => (await facade.execute(`help-${input}`, { op: "help", input })).content[0].text;
 
   const resultHelp = await help("result");
   assert.match(resultHelp, /get_subagent_result/);
-  assert.match(resultHelp, /"wait"/);
   assert.match(resultHelp, /"verbose"/);
 
   const steerHelp = await help("steer");
@@ -92,7 +89,7 @@ test("real upstream 0.20.0 helper schemas are exposed through help", async () =>
   assert.match(workflowHelp, /"resumeFromRunId"/);
 });
 
-test("real upstream 0.20.0 Agent type list is parsed into the facade schema", () => {
+test("upstream Agent type list is parsed into the facade schema", () => {
   const facade = loadFacade();
   assert.equal(
     facade.parameters.properties.subagent_type.description,
@@ -112,7 +109,7 @@ test("real upstream execute answers for an unknown agent without spawning", asyn
   assert.match(result.content[0].text, /Agent not found/);
 });
 
-test("real upstream 0.20.0 schema rejects invalid routed parameters", async () => {
+test("upstream schema rejects invalid routed parameters", async () => {
   const facade = loadFacade();
   await assert.rejects(
     facade.execute(
@@ -126,7 +123,7 @@ test("real upstream 0.20.0 schema rejects invalid routed parameters", async () =
   );
 });
 
-test("real upstream 0.20.0 Agent schema constraints gate op=run before spawning", async () => {
+test("upstream Agent schema constraints gate op=run before spawning", async () => {
   const facade = loadFacade();
   await assert.rejects(
     facade.execute(

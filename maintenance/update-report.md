@@ -6,7 +6,7 @@ Release after verified merge: @gfgghgftgffg/pi-goal-x-lean@0.1.12
 <!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.12:start -->
 - Load the new upstream Goal engine on demand, while keeping the seven native operations available through the existing two-tool model surface.
 - Preserve subagent isolation and background-work holds by attaching the scheduler guard before the upstream shell replays session and turn events.
-- Keep cache-drop diagnostics in the existing goal ledger; the new entries contain usage numbers, not prompt text, and do not change default sync paths.
+- Record cache-drop diagnostics as numeric usage in the existing goal ledger. Upgrade devices that share a Goal pool together because older engines skip this new event type.
 <!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.12:end -->
 
 Source review: [agent-review.md](agent-review.md).

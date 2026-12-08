@@ -34,7 +34,6 @@ export interface HostProposal {
 
 export interface HostMemory {
   publish(snapshot: HostSnapshot): { path: string; protocol: string; scope: string; rangeView?: string; rows: readonly MemoryRow[]; receipts: readonly MemoryReceipt[]; newReceiptIds: readonly string[]; hasOpenProposal: boolean };
-  recall?(ctx: ExtensionContext, scope: string, id: string, offset: number, limit: number): { text: string; nextOffset: number | null };
   submit(snapshot: HostSnapshot, proposal: MemoryProposal): void;
   collect(snapshot: HostSnapshot, response?: { line: string; editableIds: ReadonlySet<string> }): HostProposal | undefined;
   stage(proposal: HostProposal, snapshot: HostSnapshot): readonly SessionBoundaryDraft[];

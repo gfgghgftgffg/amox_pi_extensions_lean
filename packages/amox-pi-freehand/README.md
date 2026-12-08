@@ -73,9 +73,7 @@ Rules match the selected `provider/model-id` case-sensitively. `*` matches any n
 
 In the research worktree, with the extension loaded, start Pi with `--tools bash,freehand_edit` and enable Freehand for the selected model. Use `on` in print or RPC mode. `--tools bash` uses the default transcript protocol.
 
-`freehand_edit` with `{"action":"inspect"}` returns the latest eight row previews from the current branch. Use one-based `start` and `limit` (up to 20) to page. Submit one batch with `action: "submit"`, the returned `scope`, and `edits` containing row `id`, `rev`, and `op`. `summary` and `replace` also take `text`. The backend checks revisions and protected rows, then applies approved edits at a successful turn boundary. The tool accepts no file paths.
-
-To quote an original user, assistant, or tool result row, call `{"action":"recall","scope":"SCOPE","id":"ROW_ID","offset":0,"limit":1024}` with values from `inspect`. `offset` counts Unicode code points from zero. `limit` defaults to 1024 and allows up to 4096. The first result block gives `nextOffset` (`null` at the end). The second contains the literal text, including quotations, with only text blocks included. Recall leaves the row’s current edit in place.
+`freehand_edit` with `{"action":"inspect"}` returns metadata for the latest eight rows on the current branch. Pi extensions can filter text before it reaches the provider, so the tool omits message text and original file paths. Leave a row alone if you cannot identify it from the visible conversation. Use one-based `start` and `limit` (up to 20) to page. Submit one batch with `action: "submit"`, the returned `scope`, and `edits` containing row `id`, `rev`, and `op`. `summary` and `replace` also take `text`. The backend checks revisions and protected rows, then applies approved edits at a successful turn boundary. The tool accepts no file paths.
 
 ## Compatibility
 

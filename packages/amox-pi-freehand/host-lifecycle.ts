@@ -195,7 +195,8 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     const newReceipts = receipts.filter(receipt => !seenReceipts.has(receipt.id));
     // Pi will supply the exact forced prompt; still publish memory for this turn.
     if (promptOptions?.forceSystemPrompt !== undefined) return;
-    const tokens = ctx.getContextUsage()?.tokens;
+    const usage = ctx.getContextUsage();
+    const tokens = usage?.tokens;
     const selected = policy!;
     const scheduled = selected.cadence !== "model";
     const thresholdEnabled = selected.cadence === "threshold" || selected.cadence === "either";
@@ -243,7 +244,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     const last = tail.at(-1);
     // Model cadence stays silent unless a bulky tool result is worth pruning; the
     // hint then replaces a full transcript read with one appendable proposal.
-    const modelHint = !scheduled && !resume && last?.role === "toolResult" &&
+    const modelHint = !scheduled && !resume && (usage?.percent ?? 0) >= 50 && last?.role === "toolResult" &&
       !newReceipts.length && !hasOpenProposal && !!rangeView &&
       estimateTokens(last) >= MODEL_SHORTCUT_TOKENS;
     if (!targeted && last && (newReceipts.length || modelHint ||

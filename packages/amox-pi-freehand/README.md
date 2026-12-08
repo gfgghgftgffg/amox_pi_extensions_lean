@@ -34,7 +34,7 @@ Start with `/freehand ask`. The next time the model proposes trimming history, r
 
 ## When the model reviews history
 
-- `model` (default) lets the model decide when to edit. Freehand provides the transcript and reports edit outcomes without scheduled reminders.
+- `model` (default) lets the model decide when to edit. Freehand provides the transcript and reports edit outcomes without scheduled reminders. When Pi reports that the context window is at least half full and the latest tool result is bulky, Freehand offers a shortcut to summarize that result.
 - `perToolTurn` adds a reminder every `toolTurnInterval` completed tool rounds. The default interval is 1. Parallel calls in one round count once. The model can keep everything.
 - `threshold` asks for a full review when context reaches `thresholdTokens` (default 12,000). With no target, the reminder rides on the next regular request. Usage must drop below the threshold to rearm it.
 - `either` uses both triggers. When they coincide, the full review takes priority and resets the interval.

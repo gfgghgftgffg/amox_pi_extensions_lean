@@ -77,12 +77,13 @@ function withSession(title, fn, options = {}) {
         const request = { model, messages: structuredClone(context.messages) };
         requests.push(request);
         const result = respond(request, requests.length);
+        const input = options.halfFull ? Math.ceil(model.contextWindow / 2) : 200;
         const message = {
           role: "assistant", api: model.api, provider: model.provider, model: model.id,
           content: result.calls ?? (result.text ? [{ type: "text", text: result.text }] : []),
           stopReason: result.error ? "error" : result.calls ? "toolUse" : "stop",
           errorMessage: result.error, timestamp: Date.now(), usage: {
-            input: 200, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 210,
+            input, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: input + 10,
             cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
           },
         };
@@ -275,7 +276,7 @@ withSession("the latest tool result can be shortened directly from the frozen st
 
 const bulkyLog = "yes 'obsolete log line for the model cadence hint' | head -200";
 
-withSession("model cadence summarizes only the latest bulky result in a tool group", async ({ session, requests, script }) => {
+withSession("model cadence under context pressure summarizes only the latest bulky result in a tool group", async ({ session, requests, script }) => {
   const summary = "It's safe to retain $(printf literal) and $HOME.";
   script((request, n) => {
     if (n === 1) return { calls: [bash("larger-log", bulkyLog.replace("-200", "-300")), bash("latest-log", bulkyLog)] };
@@ -301,14 +302,23 @@ withSession("model cadence summarizes only the latest bulky result in a tool gro
   const branch = session.sessionManager.getBranch();
   const latest = branch.find(e => e.message?.toolCallId === "latest-log");
   assert.deepEqual(branch.filter(e => e.type === "context_edit").map(e => e.targetId), [latest.id]);
-}, { prefix: "amox-freehand-user's dir-" });
+}, { prefix: "amox-freehand-user's dir-", halfFull: true });
+
+withSession("model cadence keeps a bulky result silent at low context usage", async ({ session, requests, script }) => {
+  script((_request, n) => n === 1 ? { calls: [bash("latest-log", bulkyLog)] } : { text: "Done" });
+  await session.prompt("Read the log");
+  assert.equal(requests.length, 2);
+  assert.ok(transcriptPath(requests[1]));
+  assert.equal(requests[1].messages.at(-1).toolCallId, "latest-log");
+  assert.doesNotMatch(JSON.stringify(requests[1].messages), /<freehand-state>|Use bash:/);
+});
 
 withSession("model cadence keeps a small latest tool result silent even after a bulky sibling", async ({ session, requests, script }) => {
   script((_request, n) => n === 1 ? { calls: [bash("larger-log", bulkyLog), bash("small-result", "printf 'tiny output'")] } : { text: "Done" });
   await session.prompt("Small task");
   assert.equal(requests.length, 2);
   assert.doesNotMatch(JSON.stringify(requests[1].messages), /<freehand-state>|Use bash:/);
-});
+}, { halfFull: true });
 
 withSession("switching branches hides shortcuts targeting the previous transcript", async ({ session, requests, script }) => {
   script((_request, n) => n === 1 || n === 3

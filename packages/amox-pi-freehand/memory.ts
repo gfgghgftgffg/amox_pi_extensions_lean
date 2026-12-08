@@ -218,6 +218,7 @@ function rangeProposal(draft: Record<string, unknown>, rows: readonly Record<str
 /** A host should synchronize once the shell writers for a tool batch have finished. */
 export class FreehandMemory {
   readonly rootDir: string;
+  private lastPublished?: string;
 
   constructor(rootDir: string) {
     this.rootDir = resolve(rootDir);
@@ -289,7 +290,9 @@ export class FreehandMemory {
     let publishedRows: Record<string, unknown>[] = [];
     let preserveShellEdits = false;
     try {
-      ({ proposal: draft, rows: publishedRows } = readTranscript(source));
+      if (source !== this.lastPublished) {
+        ({ proposal: draft, rows: publishedRows } = readTranscript(source));
+      }
     } catch (error) {
       notices.push(errorMessage(error));
       preserveShellEdits = true;
@@ -356,6 +359,7 @@ export class FreehandMemory {
     }
     if (previousState !== JSON.stringify(state)) writeState(snapshot, state);
     if (contents !== undefined && source !== contents) atomicWrite(snapshot.transcriptPath, contents);
+    this.lastPublished = contents;
     return { transcriptPath: snapshot.transcriptPath, scope: snapshot.scope,
       rangeView: !preserveShellEdits && state.publishedView ? rangeView(rows.length, state.publishedView) : undefined, rows, receipts,
       newReceiptIds: state.receipts.slice(priorReceiptCount).map(receipt => receipt.id), notices,

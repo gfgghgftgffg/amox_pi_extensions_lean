@@ -1,5 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
+  FREEHAND_CADENCES,
   FREEHAND_MODES,
   isFreehandGlob,
   parseFreehandConfig,
@@ -14,7 +15,7 @@ export { reviewFreehandItems, type FreehandReviewDecision, type FreehandReviewIt
 export const FREEHAND_STATUS_KEY = "freehand";
 export const FREEHAND_SHORTCUT = "alt+shift+f";
 const STARLINE_API = Symbol.for("pi-starline.pill-api.v1");
-const CADENCE_LABELS = { perToolTurn: "每 N 个工具轮自主整理", threshold: "达到阈值后完整梳理", either: "按工具轮提醒，也在阈值处完整梳理" } as const;
+const CADENCE_LABELS = { model: "由模型决定", perToolTurn: "每 N 个工具轮自主整理", threshold: "达到阈值后完整梳理", either: "按工具轮提醒，也在阈值处完整梳理" } as const;
 
 export interface FreehandUIState {
   config: FreehandConfig;
@@ -75,9 +76,11 @@ function detailLines(ctx: ExtensionContext, state: FreehandUIState): string[] {
   return [
     ...heading(state).split("\n"),
     `Cadence: ${CADENCE_LABELS[cadence]}`,
-    ...(cadence !== "threshold" ? [`Tool turn interval: ${toolTurnInterval}`] : []),
-    ...(cadence !== "perToolTurn" ? [`Threshold: ${thresholdTokens.toLocaleString()} context tokens`] : []),
-    ...(cadence !== "perToolTurn" && targetTokens !== undefined ? [`Target: below ${targetTokens.toLocaleString()} estimated input tokens`] : []),
+    ...(cadence === "perToolTurn" || cadence === "either" ? [`Tool turn interval: ${toolTurnInterval}`] : []),
+    ...(cadence === "threshold" || cadence === "either" ? [
+      `Threshold: ${thresholdTokens.toLocaleString()} context tokens`,
+      ...(targetTokens !== undefined ? [`Target: below ${targetTokens.toLocaleString()} estimated input tokens`] : []),
+    ] : []),
     `Context: ${context?.tokens == null ? "Unknown" : `${context.tokens.toLocaleString()} / ${context.contextWindow.toLocaleString()} tokens`}`,
     `Pending review: ${state.pendingCount ?? 0}`,
     `Last run: ${time}${duration}`,
@@ -190,7 +193,7 @@ export function createFreehandUI(host: FreehandUIHost) {
       patch = { defaultMode: mode };
     } else if (selected === cadence) {
       const label = await ctx.ui.select("Cadence", Object.values(CADENCE_LABELS));
-      const value = (["perToolTurn", "threshold", "either"] as const).find((key) => CADENCE_LABELS[key] === label);
+      const value = FREEHAND_CADENCES.find(key => CADENCE_LABELS[key] === label);
       if (!value) return;
       patch = { cadence: value };
     } else if (selected === interval) {

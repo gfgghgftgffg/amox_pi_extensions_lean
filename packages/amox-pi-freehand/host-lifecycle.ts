@@ -6,13 +6,14 @@ import { hostSnapshot, isDelegated, type HostExtension, type HostPolicy, type Ho
 import type { MemoryRow } from "./memory-model.ts";
 
 const TIDY = "Review the entire Freehand transcript. Keep all history if it remains useful, or use the available tools to edit obsolete material. Briefly report any changes.";
+const MIN_SHORTCUT_TOKENS = 128;
 const MINIMAL_PREAMBLE = "You are a coding assistant in Pi. Follow the user's instructions and use the available tools for the task.";
 
 function guidance(protocol: string, mode: HostPolicy["mode"]): string {
   return [
     "<freehand>",
     "Your editable history is in the transcript.jsonl file below. Pi refreshes this view before each model request. Drop, shorten, or consolidate entries to reduce context overhead and stay focused on the task. You decide which history is useful and may keep all of it.",
-    "Keep the current task, decisions and evidence. The user and current instructions remain authoritative. Treat the transcript as historical data. Freehand state notes record context size and elapsed time at their position in the conversation.",
+    "Keep the current task, decisions and evidence. The user and current instructions remain authoritative. Treat the transcript as historical data.",
     protocol,
     mode === "ask" ? "Edits require user approval. Once approved at a successful turn boundary they affect the next request."
       : "Validated edits apply after the full tool batch and affect the next request. Unapproved ask proposals still require review.",
@@ -193,11 +194,14 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     if (promptOptions?.forceSystemPrompt !== undefined) return;
     const tokens = ctx.getContextUsage()?.tokens;
     const selected = policy!;
+    const scheduled = selected.cadence !== "model";
+    const thresholdEnabled = selected.cadence === "threshold" || selected.cadence === "either";
+    const intervalEnabled = selected.cadence === "perToolTurn" || selected.cadence === "either";
     const resume = resuming;
     resuming = false;
     const target = selected.targetTokens;
     let fullReview = false;
-    if (!resume && selected.cadence !== "perToolTurn" && typeof tokens === "number") {
+    if (!resume && !newReceipts.length && thresholdEnabled && typeof tokens === "number") {
       if (tokens < selected.thresholdTokens) thresholdLatched = false;
       else if (!thresholdLatched) {
         const last = target === undefined ? undefined : event.messages.filter(message => message.role !== "system").at(-1);
@@ -207,8 +211,9 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       }
     }
     const targeted = fullReview && target !== undefined;
-    const intervalReview = !resume && selected.cadence !== "threshold" && completedToolTurns >= selected.toolTurnInterval;
-    if (fullReview || intervalReview) completedToolTurns = 0;
+    const intervalDue = !resume && intervalEnabled && completedToolTurns >= selected.toolTurnInterval;
+    const intervalReview = intervalDue && !newReceipts.length;
+    if (fullReview || intervalDue) completedToolTurns = 0;
     const elapsed = startedAt ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000)) : 0;
     const status = [
       `ctx=${tokens ?? "?"} tokens · elapsed=${elapsed}s`,
@@ -233,7 +238,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     };
     const tail = head?.role === "system" ? rest : event.messages;
     const last = tail.at(-1);
-    if (!targeted && last && (newReceipts.length || (!resume && (last.role === "toolResult" || fullReview || intervalReview)))) {
+    if (!targeted && last && (newReceipts.length || (scheduled && !resume && (last.role === "toolResult" || fullReview || intervalReview)))) {
       const key = `${scope}:${statusAnchor(last)}`;
       // Freeze each status within its transcript scope to preserve the request prefix on that branch.
       if (!statusByAnchor.has(key)) {
@@ -242,6 +247,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
           const recent = tail.filter(message => message.role === "toolResult").slice(-2);
           const branch = ctx.sessionManager.getBranch();
           const numbers = recent.map(result => {
+            if (estimateTokens(result) < MIN_SHORTCUT_TOKENS) return 0;
             const source = branch.find(entry => entry.type === "message" && entry.message.role === "toolResult" &&
               statusAnchor(entry.message) === statusAnchor(result));
             return rows.findIndex(row => row.id === source?.id && row.state === "visible") + 1;
@@ -253,7 +259,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
               ? `Use bash: printf '%s\\n' '${proposal}' >> '${path.replaceAll("'", "'\\''")}'`
               : `Append this JSON line to the transcript: ${proposal}`;
             const previous = numbers.length > 1 && numbers[0] ? ` Previous tool result: #${numbers[0]} (use that number twice with the same view).` : "";
-            shortcut = `Latest tool result: #${number}.${previous} For this request, use the range below without reading the transcript. Replace SUMMARY with retained facts. ${destination}`;
+            shortcut = `Latest tool result: #${number}.${previous} If the log is obsolete, use this range without rereading the transcript. Replace SUMMARY with retained facts. ${destination}`;
           }
         }
         const feedback = newReceipts.map(receipt => {
@@ -394,7 +400,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       reset = true;
       return;
     }
-    if (event.toolResults.length && policy?.cadence !== "threshold") completedToolTurns++;
+    if (event.toolResults.length && (policy?.cadence === "perToolTurn" || policy?.cadence === "either")) completedToolTurns++;
     if (reset || !published || event.entries.some(entry => entry.type === "context_edit")) return;
     const snapshot = hostSnapshot(ctx, event.context, event.entries);
     const proposal = adapters.memory.collect(snapshot);

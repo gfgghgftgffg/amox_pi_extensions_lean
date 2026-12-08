@@ -7,12 +7,13 @@ import type {
   SessionBoundaryDraft,
   SessionEntry,
 } from "@earendil-works/pi-coding-agent";
+import type { FreehandCadence } from "./config.ts";
 import type { MemoryReceipt, MemoryRow } from "./memory.ts";
 
 export interface HostPolicy {
   modelKey?: string;
   mode: "off" | "on" | "ask";
-  cadence: "perToolTurn" | "threshold" | "either";
+  cadence: FreehandCadence;
   toolTurnInterval: number;
   thresholdTokens: number;
   targetTokens?: number;

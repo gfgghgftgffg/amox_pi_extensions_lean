@@ -182,7 +182,8 @@ withSession("preserves prompt, tools and context filters and applies a native ed
   assert.match(JSON.stringify(requests[2].messages), /short evidence/);
   assert.match(JSON.stringify(requests[2].messages), /parallel evidence/);
   assert.match(requests[2].messages.at(-1).content, /ctx=.*elapsed=/);
-  assert.match(requests[2].messages.at(-1).content, /what changed over the last tool round/);
+  assert.match(requests[2].messages.at(-1).content, /Freehand edit applied/);
+  assert.doesNotMatch(requests[2].messages.at(-1).content, /what changed over the last tool round/);
   const branch = session.sessionManager.getBranch();
   const original = branch.find(entry => entry.type === "message" && entry.message.content?.[0]?.text === retained);
   assert.ok(original);
@@ -240,15 +241,17 @@ withSession("every two tool rounds prompts once, counting parallel tools togethe
   }
 }, { config: { toolTurnInterval: 2 } });
 
+const shortcutLog = "yes 'obsolete log line' | head -80";
+
 withSession("the latest tool result can be shortened directly from the frozen state note", async ({ session, requests, script }) => {
   script((request, n) => {
-    if (n === 1) return { calls: [bash("read-log", "printf 'obsolete work log'")] };
+    if (n === 1) return { calls: [bash("read-log", shortcutLog)] };
     if (n === 2) {
       const note = request.messages.at(-1).content;
-      assert.match(note, /without reading the transcript/);
+      assert.match(note, /without rereading the transcript/);
       const command = note.match(/Use bash: ([^\n]+)/)?.[1];
       assert.ok(command);
-      return { calls: [bash("shorten-log", command.replace("SUMMARY", "retained result"))] };
+      return { calls: [bash("shorten-log", `${command.replace("SUMMARY", "retained result")} && ${shortcutLog}`)] };
     }
     if (n === 3) return { calls: [bash("continue-task", "true")] };
     return { text: "Done" };
@@ -258,15 +261,16 @@ withSession("the latest tool result can be shortened directly from the frozen st
   const results = requests[2].messages.filter(message => message.role === "toolResult");
   assert.equal(results.find(message => message.toolCallId === "read-log").content[0].text, "retained result");
   assert.match(requests[2].messages.at(-1).content, /Freehand edit applied\./);
+  assert.doesNotMatch(requests[2].messages.at(-1).content, /Use bash:|what changed over the last tool round/);
   assert.doesNotMatch(ai.getCurrentSystemPrompt(requests[2].messages), /Freehand edit applied/);
-  assert.doesNotMatch(requests[3].messages.at(-1).content, /Freehand edit applied/);
+  assert.doesNotMatch(requests[3].messages.at(-1).content, /Freehand edit applied|Use bash:/);
   assert.deepEqual(requests[3].messages.slice(0, requests[2].messages.length), requests[2].messages);
   assert.ok(session.sessionManager.getBranch().some(entry => entry.type === "context_edit"));
-});
+}, { config: { cadence: "perToolTurn" } });
 
 withSession("switching branches hides shortcuts targeting the previous transcript", async ({ session, requests, script }) => {
   script((_request, n) => n === 1 || n === 3
-    ? { calls: [bash(`read-log-${n}`, "printf 'branch evidence'")] }
+    ? { calls: [bash(`read-log-${n}`, shortcutLog)] }
     : { text: "Done" });
   await session.prompt("Read the log on the first branch");
   const mainPath = transcriptPath(requests[1]);
@@ -282,15 +286,15 @@ withSession("switching branches hides shortcuts targeting the previous transcrip
   for (const request of requests.slice(2)) {
     assert.equal(JSON.stringify(request.messages).includes(mainPath), false);
   }
-});
+}, { config: { cadence: "perToolTurn" } });
 
 withSession("reports a rejected range once with its reason", async ({ session, requests, script }) => {
   script((request, n) => {
-    if (n === 1) return { calls: [bash("read-log", "printf 'keep this log'")] };
+    if (n === 1) return { calls: [bash("read-log", shortcutLog)] };
     if (n === 2) {
       const command = request.messages.at(-1).content.match(/Use bash: ([^\n]+)/)?.[1];
       assert.ok(command);
-      return { calls: [bash("stale-proposal", command.replace(/"view":"[a-f0-9]+"/, '"view":"stale"'))] };
+      return { calls: [bash("stale-proposal", command.replace(/"view":"[a-f0-9-]+"/, '"view":"stale"'))] };
     }
     if (n === 3) return { calls: [bash("continue-task", "true")] };
     return { text: "Done" };
@@ -298,9 +302,18 @@ withSession("reports a rejected range once with its reason", async ({ session, r
   await session.prompt("Complete the task");
   assert.equal(requests.length, 4);
   assert.match(requests[2].messages.at(-1).content, /Freehand edit rejected\. Stale Freehand view/);
+  assert.doesNotMatch(requests[2].messages.at(-1).content, /Use bash:|what changed over the last tool round/);
   assert.doesNotMatch(requests[3].messages.at(-1).content, /Freehand edit rejected/);
   assert.ok(!session.sessionManager.getBranch().some(entry => entry.type === "context_edit"));
-});
+}, { config: { cadence: "perToolTurn" } });
+
+withSession("default cadence exposes editing without a note even above the review threshold", async ({ session, requests, script }) => {
+  script((_request, n) => n === 1 ? { calls: [bash("read-log", shortcutLog)] } : { text: "Done" });
+  await session.prompt("Read the log");
+  assert.equal(requests.length, 2);
+  assert.ok(transcriptPath(requests[1]));
+  assert.doesNotMatch(JSON.stringify(requests[1].messages), /<freehand-state>|<freehand-target-review>/);
+}, { config: { thresholdTokens: 10, targetTokens: 5 } });
 
 withSession("reports a receipt created on the first request after resume", async ({ session, requests, resume }) => {
   await session.prompt("First request");

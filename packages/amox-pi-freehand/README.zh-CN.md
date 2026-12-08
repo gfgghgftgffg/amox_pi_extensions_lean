@@ -34,7 +34,8 @@ node scripts/install-extension.mjs amox-pi-freehand
 
 ## 什么时候整理历史
 
-- `perToolTurn`（默认）：每完成 `toolTurnInterval` 个工具轮，提醒模型判断哪些历史还有用。默认间隔为 1，同一轮的并行调用只计一次。模型可以全部保留。
+- `model`（默认）由模型决定何时编辑。Freehand 提供 transcript 并反馈编辑结果，无定时提醒。
+- `perToolTurn`：每完成 `toolTurnInterval` 个工具轮，提醒模型判断哪些历史还有用。默认间隔为 1，同一轮的并行调用只计一次。模型可以全部保留。
 - `threshold`：达到 `thresholdTokens`（默认 12,000）时，提示模型检查整段历史。省略目标值时，提醒随下一次常规请求发送。用量降回阈值以下后才会再次触发。
 - `either`：两种条件均启用，同时命中时优先完整梳理，并重新计工具轮数。
 

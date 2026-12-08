@@ -178,22 +178,36 @@ function readTranscript(source: string) {
   return { proposal, rows };
 }
 
+function rangeView(count: number, hash: string): string {
+  return `${count}-${hash.slice(0, 16)}`;
+}
+
 function rangeProposal(draft: Record<string, unknown>, rows: readonly Record<string, unknown>[],
   scope: string, publishedView: string | undefined, id: string): MemoryProposal {
-  if (!publishedView || draft.view !== publishedView.slice(0, 16) || digest([scope, rows]) !== publishedView) {
-    throw new Error("Stale Freehand view. Read the current transcript before submitting a range");
+  const stale = "Stale Freehand view. Read the current transcript before submitting a range";
+  if (!publishedView || digest([scope, rows]) !== publishedView) throw new Error(stale);
+  let viewCount = rows.length;
+  if (draft.view !== publishedView.slice(0, 16) && draft.view !== rangeView(viewCount, publishedView)) {
+    const match = typeof draft.view === "string" ? /^(\d+)-[a-f0-9]{16}$/.exec(draft.view) : null;
+    viewCount = Number(match?.[1]);
+    // Extra rows appended since the model read the view do not renumber its entries.
+    if (!Number.isSafeInteger(viewCount) || viewCount < 1 || viewCount > rows.length ||
+        draft.view !== rangeView(viewCount, digest([scope, rows.slice(0, viewCount)]))) throw new Error(stale);
   }
   const range = draft.replaces;
-  if (!Array.isArray(range) || range.length !== 2 ||
-      range.some(value => typeof value !== "number" || !Number.isSafeInteger(value)) ||
-      range[0] < 1 || range[1] < range[0] || range[1] > rows.length) {
+  if (!Array.isArray(range) || (range.length !== 1 && range.length !== 2) ||
+      range.some(value => typeof value !== "number" || !Number.isSafeInteger(value))) {
+    throw new Error("replaces must be an inclusive range of numbered transcript entries");
+  }
+  const [start, end = start] = range;
+  if (start < 1 || end < start || end > viewCount) {
     throw new Error("replaces must be an inclusive range of numbered transcript entries");
   }
   if (Object.keys(draft).some(key => key !== "view" && key !== "replaces" && key !== "content") ||
       ("content" in draft && (typeof draft.content !== "string" || !draft.content.trim()))) {
     throw new Error("A range proposal accepts view, replaces, and optional nonempty content");
   }
-  const edits = rows.slice(range[0] - 1, range[1]).map((row, index) => parseOperation(
+  const edits = rows.slice(start - 1, end).map((row, index) => parseOperation(
     index === 0 && typeof draft.content === "string"
       ? { id: row.id, rev: row.rev, op: "summary", text: draft.content }
       : { id: row.id, rev: row.rev, op: "drop" },
@@ -326,7 +340,7 @@ export class FreehandMemory {
       const numberedRows = rows.map((row, index) => ({ ...row, n: index + 1 }));
       const view = digest([snapshot.scope, numberedRows]);
       state.publishedView = view;
-      const header = { type: "transcript", version: 1, scope: snapshot.scope, view: view.slice(0, 16),
+      const header = { type: "transcript", version: 1, scope: snapshot.scope, view: rangeView(rows.length, view),
         pending: state.pending?.id, approved: state.approved?.id, recovering: state.recovering };
       contents = [header, ...numberedRows, ...receipts.map((receipt) => ({ type: "receipt", ...receipt }))]
         .map((line) => JSON.stringify(line)).join("\n") + "\n";
@@ -334,7 +348,7 @@ export class FreehandMemory {
     if (previousState !== JSON.stringify(state)) writeState(snapshot, state);
     if (contents !== undefined && source !== contents) atomicWrite(snapshot.transcriptPath, contents);
     return { transcriptPath: snapshot.transcriptPath, scope: snapshot.scope,
-      rangeView: preserveShellEdits ? undefined : state.publishedView?.slice(0, 16), rows, receipts,
+      rangeView: !preserveShellEdits && state.publishedView ? rangeView(rows.length, state.publishedView) : undefined, rows, receipts,
       newReceiptIds: state.receipts.slice(priorReceiptCount).map(receipt => receipt.id), notices,
       pending: state.pending, approved: state.approved, pendingRequiresReview: state.pendingRequiresReview !== false,
       recovering: state.recovering };
@@ -432,7 +446,7 @@ export class FreehandMemory {
 export function memoryPrompt(view: Pick<MemoryView, "transcriptPath">): string {
   return [
     `Transcript file: ${JSON.stringify(view.transcriptPath)}`,
-    'To edit consecutive entries, append one JSON line like {"view":"HEADER_VIEW","replaces":[4,6],"content":"retained findings"}. Copy view from the header and use the inclusive row numbers n. The first entry gets the summary and the rest are dropped. Omit content to drop the whole range. For a single entry, repeat its number.',
+    'Append one JSON line like {"view":"HEADER_VIEW","replaces":[4,6],"content":"retained findings"}. Copy view and the numbered rows n from the transcript. Refresh them if the selected entries have changed. The first entry gets the summary and the rest are dropped. Omit content to drop the range. For one entry use [4].',
     'For nonconsecutive edits or restore, append {"type":"proposal","id":"fresh-id","scope":"HEADER_SCOPE","edits":[{"id":"ENTRY_ID","rev":"ENTRY_REV","op":"drop"}]}. Keep the existing lines. Copy scope, entry id and rev from the transcript.',
     "Use drop to omit an entry, replace or summary with a text field to rewrite it, or restore for the original including images. Keep toolGroup calls and results together when dropping them. Protected and archived rows are read-only.",
     "To recall without restoring, read the row's original path relative to the transcript directory.",

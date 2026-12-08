@@ -5,7 +5,8 @@ import { dirname, join } from "node:path";
 
 export const FREEHAND_MODES = ["on", "ask", "off"] as const;
 export type FreehandMode = (typeof FREEHAND_MODES)[number];
-export type FreehandCadence = "perToolTurn" | "threshold" | "either";
+export const FREEHAND_CADENCES = ["model", "perToolTurn", "threshold", "either"] as const;
+export type FreehandCadence = typeof FREEHAND_CADENCES[number];
 
 export interface FreehandRule {
   match: string;
@@ -48,7 +49,7 @@ export function freehandConfigPath(agentDir = process.env.PI_CODING_AGENT_DIR ||
 }
 
 export function defaultFreehandConfig(): FreehandConfig {
-  return { defaultMode: "off", cadence: "perToolTurn", toolTurnInterval: 1, thresholdTokens: 12_000, showPill: true, rules: [], exclude: [] };
+  return { defaultMode: "off", cadence: "model", toolTurnInterval: 1, thresholdTokens: 12_000, showPill: true, rules: [], exclude: [] };
 }
 
 function record(value: unknown, name: string): Record<string, unknown> {
@@ -62,8 +63,9 @@ function mode(value: unknown, name: string): FreehandMode {
 }
 
 function cadence(value: unknown, name: string): FreehandCadence {
-  if (value === "perToolTurn" || value === "threshold" || value === "either") return value;
-  throw new Error(`${name} must be perToolTurn, threshold or either`);
+  const match = FREEHAND_CADENCES.find(candidate => candidate === value);
+  if (match) return match;
+  throw new Error(`${name} must be model, perToolTurn, threshold or either`);
 }
 
 function positiveInteger(value: unknown, name: string): number {
@@ -94,7 +96,7 @@ export function parseFreehandConfig(value: unknown): FreehandConfig {
   validateTarget(target, threshold, "targetTokens", "thresholdTokens");
   return {
     defaultMode: defaultMode === undefined ? defaults.defaultMode : mode(defaultMode, "defaultMode"),
-    cadence: when === undefined ? defaults.cadence : cadence(when, "cadence"),
+    cadence: when === undefined ? (toolTurnInterval === undefined ? defaults.cadence : "perToolTurn") : cadence(when, "cadence"),
     toolTurnInterval: toolTurnInterval === undefined ? defaults.toolTurnInterval : positiveInteger(toolTurnInterval, "toolTurnInterval"),
     thresholdTokens: threshold,
     ...(target === undefined ? {} : { targetTokens: target }),
@@ -111,7 +113,8 @@ export function parseFreehandConfig(value: unknown): FreehandConfig {
       return {
         match,
         mode: mode(rule.mode, `${name}.mode`),
-        ...(rule.cadence === undefined ? {} : { cadence: cadence(rule.cadence, `${name}.cadence`) }),
+        ...(rule.cadence !== undefined ? { cadence: cadence(rule.cadence, `${name}.cadence`) }
+          : when === undefined && rule.toolTurnInterval !== undefined ? { cadence: "perToolTurn" as const } : {}),
         ...(rule.toolTurnInterval === undefined ? {} : { toolTurnInterval: positiveInteger(rule.toolTurnInterval, `${name}.toolTurnInterval`) }),
         ...(ruleThreshold === undefined ? {} : { thresholdTokens: ruleThreshold }),
         ...(ruleTarget === undefined ? {} : { targetTokens: ruleTarget }),

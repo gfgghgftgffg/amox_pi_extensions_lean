@@ -98,6 +98,10 @@ test("config defaults to off, round-trips visibility, and reports invalid data a
   assert.equal(path, join(root, "freehand.json"));
   assert.deepEqual(loadFreehandConfig(path), defaultFreehandConfig());
   assert.equal(loadFreehandConfig(path).defaultMode, "off");
+  assert.equal(loadFreehandConfig(path).cadence, "model");
+  assert.equal(parseFreehandConfig({ toolTurnInterval: 2 }).cadence, "perToolTurn");
+  const legacyRule = parseFreehandConfig({ rules: [{ match: "provider/model", mode: "on", toolTurnInterval: 2 }] });
+  assert.equal(resolveFreehandConfig(legacyRule, "provider/model").cadence, "perToolTurn");
   assert.equal(loadFreehandConfig(path).toolTurnInterval, 1);
   const combined = parseFreehandConfig({ cadence: "either", toolTurnInterval: 3, rules: [{ match: "provider/*", mode: "on", toolTurnInterval: 5 }] });
   assert.equal(resolveFreehandConfig(combined, "provider/test").toolTurnInterval, 5);

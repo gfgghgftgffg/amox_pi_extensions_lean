@@ -123,7 +123,7 @@ test("a numbered range consolidates adjacent entries using the view published be
   assert.equal(projected(session, last), undefined);
 });
 
-test("ranges reject a stale view and validate the revisions from the published rows", (t) => {
+test("a range view survives append-only history but rejects changed rows", (t) => {
   const { memory, session } = fixture(t);
   const id = session.appendMessage(user("original"));
   const visible = memory.sync(session);
@@ -135,6 +135,11 @@ test("ranges reject a stale view and validate the revisions from the published r
   const oldRange = readNumber();
   session.appendMessage(assistant(text("new entry")));
   memory.sync(session);
+  write(visible, { ...oldRange, replaces: [1, 2] });
+  assert.match(memory.sync(session).receipts.at(-1).reason, /inclusive range/);
+  write(visible, { ...oldRange, replaces: [oldRange.replaces[0]], content: "short" });
+  const appendOnly = memory.sync(session);
+  apply(memory, session, appendOnly.pending.id);
   write(visible, oldRange);
   assert.match(memory.sync(session).receipts.at(-1).reason, /Stale Freehand view/);
   const newerRange = readNumber();

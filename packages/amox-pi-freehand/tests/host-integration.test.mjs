@@ -198,7 +198,7 @@ withSession("the default prompt is minimal and preserves tools, project, skills 
   const prompt = ai.getCurrentSystemPrompt(messages);
   assert.match(prompt, /^You are a coding assistant in Pi\./);
   assert.doesNotMatch(prompt, /Pi documentation \(read only|Additional tools may be available/);
-  for (const text of ["Local project guide marker", "Skill catalog marker", "Extension section marker", "Extension rule marker", "editable history is in the transcript.jsonl", "reduce context overhead and stay focused", "may keep all of it", '"type":"proposal"']) {
+  for (const text of ["Local project guide marker", "Skill catalog marker", "Extension section marker", "Extension rule marker", "Editable history: the transcript file below", "refreshed each request", "may keep everything", '"type":"proposal"']) {
     assert.ok(prompt.includes(text), text);
   }
   assert.ok(ai.getCurrentTools(messages).some(tool => tool.name === "bash"));
@@ -267,6 +267,38 @@ withSession("the latest tool result can be shortened directly from the frozen st
   assert.deepEqual(requests[3].messages.slice(0, requests[2].messages.length), requests[2].messages);
   assert.ok(session.sessionManager.getBranch().some(entry => entry.type === "context_edit"));
 }, { config: { cadence: "perToolTurn" } });
+
+const bulkyLog = "yes 'obsolete log line for the model cadence hint' | head -200";
+
+withSession("model cadence offers one shortcut for a bulky tool result", async ({ session, requests, script }) => {
+  script((request, n) => {
+    if (n === 1) return { calls: [bash("read-log", bulkyLog)] };
+    if (n === 2) {
+      const note = request.messages.at(-1).content;
+      assert.match(note, /<freehand-state>/);
+      assert.match(note, /Do not reread the transcript for this/);
+      const command = note.match(/Use bash: ([^\n]+)/)?.[1];
+      assert.ok(command);
+      return { calls: [bash("shorten-log", `${command.replace("SUMMARY", "retained result")} && ${bulkyLog}`)] };
+    }
+    if (n === 3) return { calls: [bash("continue-task", "true")] };
+    return { text: "Done" };
+  });
+  await session.prompt("Complete the task");
+  assert.equal(requests.length, 4);
+  const results = requests[2].messages.filter(message => message.role === "toolResult");
+  assert.equal(results.find(message => message.toolCallId === "read-log").content[0].text, "retained result");
+  assert.match(requests[2].messages.at(-1).content, /Freehand edit applied\./);
+  assert.doesNotMatch(requests[2].messages.at(-1).content, /Use bash:/);
+  assert.deepEqual(requests[3].messages.slice(0, requests[2].messages.length), requests[2].messages);
+});
+
+withSession("model cadence keeps small tool results silent", async ({ session, requests, script }) => {
+  script((_request, n) => n === 1 ? { calls: [bash("small-result", "printf 'tiny output'")] } : { text: "Done" });
+  await session.prompt("Small task");
+  assert.equal(requests.length, 2);
+  assert.doesNotMatch(JSON.stringify(requests[1].messages), /<freehand-state>|Use bash:/);
+});
 
 withSession("switching branches hides shortcuts targeting the previous transcript", async ({ session, requests, script }) => {
   script((_request, n) => n === 1 || n === 3

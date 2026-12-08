@@ -446,9 +446,8 @@ export class FreehandMemory {
 export function memoryPrompt(view: Pick<MemoryView, "transcriptPath">): string {
   return [
     `Transcript file: ${JSON.stringify(view.transcriptPath)}`,
-    'Append one JSON line like {"view":"HEADER_VIEW","replaces":[4,6],"content":"retained findings"}. Copy view and the numbered rows n from the transcript. Refresh them if the selected entries have changed. The first entry gets the summary and the rest are dropped. Omit content to drop the range. For one entry use [4].',
-    'For nonconsecutive edits or restore, append {"type":"proposal","id":"fresh-id","scope":"HEADER_SCOPE","edits":[{"id":"ENTRY_ID","rev":"ENTRY_REV","op":"drop"}]}. Keep the existing lines. Copy scope, entry id and rev from the transcript.',
-    "Use drop to omit an entry, replace or summary with a text field to rewrite it, or restore for the original including images. Keep toolGroup calls and results together when dropping them. Protected and archived rows are read-only.",
-    "To recall without restoring, read the row's original path relative to the transcript directory.",
+    'Range edit: append {"view":"HEADER_VIEW","replaces":[4,6],"content":"kept facts"} using the header view and row numbers n. The first row takes the summary and the rest are dropped; omit content to drop all of them, and [4] targets one row.',
+    'Otherwise append {"type":"proposal","id":"fresh-id","scope":"HEADER_SCOPE","edits":[{"id":"ENTRY_ID","rev":"ENTRY_REV","op":"drop"}]} with ops drop, replace or summary (plus text), or restore for the original.',
+    "Keep a toolGroup's call and results together; protected and archived rows are read-only. originals/<id>.json holds the untrimmed row.",
   ].join("\n");
 }

@@ -17,7 +17,7 @@ const compacted = "short evidence";
 function withSession(title, fn, options = {}) {
   test(title, async () => {
     assert.match(host.VERSION, /^1\.8\./);
-    const isolated = createIsolatedEnvironment({ prefix: "amox-freehand-host-" });
+    const isolated = createIsolatedEnvironment({ prefix: options.prefix ?? "amox-freehand-host-" });
     const previous = process.env.PI_CODING_AGENT_DIR;
     process.env.PI_CODING_AGENT_DIR = isolated.agentDir;
     const childEnv = process.env.PI_SUBAGENT_CHILD;
@@ -241,6 +241,12 @@ withSession("every two tool rounds prompts once, counting parallel tools togethe
   }
 }, { config: { toolTurnInterval: 2 } });
 
+function shortcutCommand(note) {
+  const command = note.match(/Use bash: ([\s\S]*?)\n<\/freehand-state>$/)?.[1];
+  assert.ok(command, note);
+  return command;
+}
+
 const shortcutLog = "yes 'obsolete log line' | head -80";
 
 withSession("the latest tool result can be shortened directly from the frozen state note", async ({ session, requests, script }) => {
@@ -249,9 +255,8 @@ withSession("the latest tool result can be shortened directly from the frozen st
     if (n === 2) {
       const note = request.messages.at(-1).content;
       assert.match(note, /without rereading the transcript/);
-      const command = note.match(/Use bash: ([^\n]+)/)?.[1];
-      assert.ok(command);
-      return { calls: [bash("shorten-log", `${command.replace("SUMMARY", "retained result")} && ${shortcutLog}`)] };
+      const command = shortcutCommand(note).replace("SUMMARY", "retained result");
+      return { calls: [bash("shorten-log", `${command}\n${shortcutLog}`)] };
     }
     if (n === 3) return { calls: [bash("continue-task", "true")] };
     return { text: "Done" };
@@ -270,31 +275,36 @@ withSession("the latest tool result can be shortened directly from the frozen st
 
 const bulkyLog = "yes 'obsolete log line for the model cadence hint' | head -200";
 
-withSession("model cadence offers one shortcut for a bulky tool result", async ({ session, requests, script }) => {
+withSession("model cadence summarizes only the latest bulky result in a tool group", async ({ session, requests, script }) => {
+  const summary = "It's safe to retain $(printf literal) and $HOME.";
   script((request, n) => {
-    if (n === 1) return { calls: [bash("read-log", bulkyLog)] };
+    if (n === 1) return { calls: [bash("larger-log", bulkyLog.replace("-200", "-300")), bash("latest-log", bulkyLog)] };
     if (n === 2) {
       const note = request.messages.at(-1).content;
-      assert.match(note, /<freehand-state>/);
-      assert.match(note, /Do not reread the transcript for this/);
-      const command = note.match(/Use bash: ([^\n]+)/)?.[1];
-      assert.ok(command);
-      return { calls: [bash("shorten-log", `${command.replace("SUMMARY", "retained result")} && ${bulkyLog}`)] };
+      assert.match(note, /future requests/);
+      assert.match(note, /without rereading the transcript/);
+      assert.match(note, /Skip the edit if the task is complete/);
+      assert.doesNotMatch(note, /omit content|drop|Previous tool result/i);
+      assert.ok(transcriptPath(request).includes("'"));
+      const command = shortcutCommand(note).replace('"SUMMARY"', () => JSON.stringify(summary));
+      return { calls: [bash("shorten-log", command)] };
     }
-    if (n === 3) return { calls: [bash("continue-task", "true")] };
     return { text: "Done" };
   });
   await session.prompt("Complete the task");
-  assert.equal(requests.length, 4);
+  assert.equal(requests.length, 3);
   const results = requests[2].messages.filter(message => message.role === "toolResult");
-  assert.equal(results.find(message => message.toolCallId === "read-log").content[0].text, "retained result");
+  assert.deepEqual(results.find(m => m.toolCallId === "larger-log"), requests[1].messages.find(m => m.toolCallId === "larger-log"));
+  assert.equal(results.find(m => m.toolCallId === "latest-log").content[0].text, summary);
   assert.match(requests[2].messages.at(-1).content, /Freehand edit applied\./);
   assert.doesNotMatch(requests[2].messages.at(-1).content, /Use bash:/);
-  assert.deepEqual(requests[3].messages.slice(0, requests[2].messages.length), requests[2].messages);
-});
+  const branch = session.sessionManager.getBranch();
+  const latest = branch.find(e => e.message?.toolCallId === "latest-log");
+  assert.deepEqual(branch.filter(e => e.type === "context_edit").map(e => e.targetId), [latest.id]);
+}, { prefix: "amox-freehand-user's dir-" });
 
-withSession("model cadence keeps small tool results silent", async ({ session, requests, script }) => {
-  script((_request, n) => n === 1 ? { calls: [bash("small-result", "printf 'tiny output'")] } : { text: "Done" });
+withSession("model cadence keeps a small latest tool result silent even after a bulky sibling", async ({ session, requests, script }) => {
+  script((_request, n) => n === 1 ? { calls: [bash("larger-log", bulkyLog), bash("small-result", "printf 'tiny output'")] } : { text: "Done" });
   await session.prompt("Small task");
   assert.equal(requests.length, 2);
   assert.doesNotMatch(JSON.stringify(requests[1].messages), /<freehand-state>|Use bash:/);
@@ -324,8 +334,7 @@ withSession("reports a rejected range once with its reason", async ({ session, r
   script((request, n) => {
     if (n === 1) return { calls: [bash("read-log", shortcutLog)] };
     if (n === 2) {
-      const command = request.messages.at(-1).content.match(/Use bash: ([^\n]+)/)?.[1];
-      assert.ok(command);
+      const command = shortcutCommand(request.messages.at(-1).content);
       return { calls: [bash("stale-proposal", command.replace(/"view":"[a-f0-9-]+"/, '"view":"stale"'))] };
     }
     if (n === 3) return { calls: [bash("continue-task", "true")] };

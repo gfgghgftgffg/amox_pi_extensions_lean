@@ -253,30 +253,25 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       if (!statusByAnchor.has(key)) {
         let shortcut: string | undefined;
         if (last.role === "toolResult" && rangeView && !hasOpenProposal && (intervalReview || fullReview || modelHint)) {
-          const recent = tail.filter(message => message.role === "toolResult").slice(-2);
           const branch = ctx.sessionManager.getBranch();
-          const candidates = recent.map(result => {
-            const estimate = estimateTokens(result);
-            if (estimate < MIN_SHORTCUT_TOKENS) return { number: 0, estimate };
+          const rowNumber = (result: typeof last) => {
+            if (estimateTokens(result) < MIN_SHORTCUT_TOKENS) return 0;
             const source = branch.find(entry => entry.type === "message" && entry.message.role === "toolResult" &&
               statusAnchor(entry.message) === statusAnchor(result));
-            return { number: rows.findIndex(row => row.id === source?.id && row.state === "visible") + 1, estimate };
-          });
-          // Model cadence points at the bulkiest recent result; a scheduled review keeps the newest one.
-          const chosen = modelHint
-            ? candidates.filter(candidate => candidate.number).sort((a, b) => b.estimate - a.estimate)[0]
-            : candidates.at(-1);
-          const number = chosen?.number;
+            return rows.findIndex(row => row.id === source?.id && row.state === "visible") + 1;
+          };
+          const number = rowNumber(last);
           if (number) {
             const proposal = JSON.stringify({ view: rangeView, replaces: [number, number], content: "SUMMARY" });
             const destination = pi.getActiveTools().includes("bash")
-              ? `Use bash: printf '%s\\n' '${proposal}' >> '${path.replaceAll("'", "'\\''")}'`
+              ? `Use bash: cat >> '${path.replaceAll("'", "'\\''")}' <<'FREEHAND'\n${proposal}\nFREEHAND`
               : `Append this JSON line to the transcript: ${proposal}`;
-            const previous = !modelHint && candidates.length > 1 && candidates[0].number
-              ? ` Previous tool result: #${candidates[0].number} (use that number twice with the same view).` : "";
-            const target = modelHint ? `Recent tool result: #${number} (~${chosen.estimate} tokens).` : `Latest tool result: #${number}.`;
+            const prior = scheduled ? tail.filter(message => message.role === "toolResult").at(-2) : undefined;
+            const priorNumber = prior && rowNumber(prior);
+            const previous = priorNumber ? ` Previous tool result: #${priorNumber} (use that number twice with the same view).` : "";
+            const target = `Latest tool result: #${number}.`;
             const help = modelHint
-              ? " If it is now obsolete, replace SUMMARY with the facts worth keeping, or omit content to drop the row. Do not reread the transcript for this."
+              ? " If shortening this row is worthwhile for future requests, replace SUMMARY with retained facts without rereading the transcript. Skip the edit if the task is complete."
               : " If the log is obsolete, use this range without rereading the transcript. Replace SUMMARY with retained facts.";
             shortcut = `${target}${previous}${help} ${destination}`;
           }

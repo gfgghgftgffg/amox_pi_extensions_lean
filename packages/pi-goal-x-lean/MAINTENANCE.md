@@ -4,7 +4,7 @@ Keep this file in English.
 
 ## Upstream Baseline and Packaging
 
-- **Original repository facade** — `@gfgghgftgffg/pi-goal-x-lean` depends on exact `pi-goal-x@0.36.0`; it does not copy the engine. There is no external lean-author repository for this package.
+- **Original repository facade** — `@gfgghgftgffg/pi-goal-x-lean` depends on exact `pi-goal-x@0.36.1`; it does not copy the engine. There is no external lean-author repository for this package.
 - **SHA-512 npm source verification** — Because published `pi-goal-x` releases carry no npm `gitHead` field, daily maintenance compares exact npm tarballs with SHA-512 integrity rather than inferring a Git commit or tag.
 - **Host & file contracts** — Local development verification targets Pi `1.7.0`, and the facade requires Pi `>=1.7.0 <2.0.0` (upstream allows `>=1.4.0 <2.0.0`). Helper modules (`index.ts`, `router.ts`, `integration.ts`, `delegation.ts` — notably `router.ts`) are declared published sources and must remain synchronized across `maintenance/manifest.json` (`sourceFiles`), `package.json` (`files`), and the npm archive validator.
 
@@ -52,6 +52,12 @@ python3 scripts/measure-goal-provider.py  # requires tiktoken==0.12.0
 `tests/fixtures/provider-baseline.json` stores the pre-router lean baseline tokenized with `tiktoken==0.12.0` (`gpt-4o`) against canonicalized loopback request bodies.
 
 ## Upstream Review History
+
+### 0.36.0 → 0.36.1
+
+- Compared the exact SHA-512-recorded npm publications in `sources.json`; no bundled changelog. `package.json` adds the upstream `test:release` script without changing the entrypoint, peer ranges or Node floor. `goal.ts`, `goal-shell.ts` and `goal-engine.ts` retain the lazy core handoff, child filtering and seven native registrations; the compiled shell points to the renamed engine chunk. No change to the `schedule`/`claim` interception, tool fields, defaults, or the `get_goal` text and `details.goal` / success-only `details.page` contract.
+- `goal-verify-command.ts` changes timeout cleanup from killing only the shell to targeting the detached shell's process group on non-Windows hosts, with a child-kill fallback. Windows retains child-only behavior. Trust keys and storage, the five-minute timeout and output tail are unchanged. `goal-completion.ts` still calls without an abort signal; a failed verification returns `content[].text` and `details.goal` before the audit. No new persistence, session record shape or sync path was introduced; no sync fork port or baseline change.
+- Documentation only beyond the staged dependency and wrapper versions; the existing facade and joint Goal/Subagents regressions remain the integration gates.
 
 ### 0.35.6 → 0.36.0
 

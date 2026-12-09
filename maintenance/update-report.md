@@ -1,13 +1,12 @@
 # Local upstream maintenance
 
-Base: a825f322c5366edac005dd5f60760c8dabb0222b
-Release after verified merge: @gfgghgftgffg/pi-goal-x-lean@0.1.12
+Base: 80d21dfaeddecf33c389e83078a7fdbcb442823e
+Release after verified merge: @gfgghgftgffg/pi-goal-x-lean@0.1.13
 
-<!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.12:start -->
-- Load the new upstream Goal engine on demand, while keeping the seven native operations available through the existing two-tool model surface.
-- Preserve subagent isolation and background-work holds by attaching the scheduler guard before the upstream shell replays session and turn events.
-- Record cache-drop diagnostics as numeric usage in the existing goal ledger. Upgrade devices that share a Goal pool together because older engines skip this new event type.
-<!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.12:end -->
+<!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.13:start -->
+- On non-Windows hosts, timed-out goal verification commands now stop the shell’s process group, so children in that group no longer keep completion waiting by holding the output pipes open. Windows keeps its existing cleanup behavior.
+- Verification still runs only for trusted commands, before the completion audit. The five-minute timeout, Goal tool arguments, and two-tool model interface are unchanged.
+<!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.13:end -->
 
 Source review: [agent-review.md](agent-review.md).
 

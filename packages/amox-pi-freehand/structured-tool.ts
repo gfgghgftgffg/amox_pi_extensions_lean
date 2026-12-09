@@ -12,6 +12,17 @@ const edit = Type.Union([
   Type.Object({ id: key, rev: key, op: Type.Enum(["replace", "summary"] as const, { type: "string" }), text: Type.String({ minLength: 1 }) }, { additionalProperties: false }),
 ]);
 
+// Structured clients copy the complete digest into submit calls. The transcript uses hex.
+function inspectRev(rev: string): string {
+  return /^[0-9a-f]{64}$/.test(rev) ? Buffer.from(rev, "hex").toString("base64url") : rev;
+}
+
+function transcriptRev(rev: string): string {
+  if (rev.length !== 43) return rev;
+  const bytes = Buffer.from(rev, "base64url");
+  return bytes.length === 32 && bytes.toString("base64url") === rev ? bytes.toString("hex") : rev;
+}
+
 export function registerStructuredTool(pi: ExtensionAPI,
   currentView: (ctx: ExtensionContext) => ReturnType<HostMemory["publish"]>,
   submit: (ctx: ExtensionContext, proposal: MemoryProposal) => void,
@@ -41,7 +52,7 @@ export function registerStructuredTool(pi: ExtensionAPI,
         const rows = [];
         for (let i = first; i >= 0 && i < view.rows.length && rows.length < limit; i += step) {
           const { id, rev, role, state, toolGroup } = view.rows[i];
-          if (args.role === undefined || args.role === role) rows.push({ n: i + 1, id, rev, role, state, toolGroup });
+          if (args.role === undefined || args.role === role) rows.push({ n: i + 1, id, rev: inspectRev(rev), role, state, toolGroup });
         }
         if (latest) rows.reverse();
         const page = { scope: view.scope, total: view.rows.length, rows };
@@ -49,7 +60,8 @@ export function registerStructuredTool(pi: ExtensionAPI,
       }
       if (!args.scope || !args.edits || args.start !== undefined || args.limit !== undefined || args.role !== undefined) throw new Error("submit needs scope and edits from inspect");
       const id = `tool-${randomUUID()}`;
-      submit(ctx, { type: "proposal", id, scope: args.scope, edits: args.edits });
+      const edits = args.edits.map(edit => ({ ...edit, rev: transcriptRev(edit.rev) }));
+      submit(ctx, { type: "proposal", id, scope: args.scope, edits });
       return { content: [{ type: "text", text: `Proposal ${id} pending turn-boundary processing.` }], details: {} };
     },
   });

@@ -2,7 +2,7 @@
 
 [English](npm-publishing.md)
 
-本仓库包含七个独立扩展包，由 [Release 工作流](../.github/workflows/release.yml) 通过 GitHub OIDC Trusted Publishing 将各包每次发版经三平台验证的 `.tgz` 归档发布至公共 npm。各包的实际可用性以对应 Release 的 npm job 和公共 npm 元数据为准。任何新增扩展包必须先完成下文的首次发布引导，随后才能交由 OIDC 无人值守发布。
+本仓库包含八个独立扩展包，由 [Release 工作流](../.github/workflows/release.yml) 通过 GitHub OIDC Trusted Publishing 将各包每次发版经三平台验证的 `.tgz` 归档发布至公共 npm。各包的实际可用性以对应 Release 的 npm job 和公共 npm 元数据为准。任何新增扩展包必须先完成下文的首次发布引导，随后才能交由 OIDC 无人值守发布。
 
 ## 按包独立发版机制
 
@@ -13,7 +13,7 @@
 
 ## OIDC Trusted Publisher 配置
 
-请在 npm 上为全部六个扩展包分别配置独立的 Trusted Publisher 连接：
+请在 npm 上为以下正式发版的包分别配置独立的 Trusted Publisher 连接。
 
 - `@gfgghgftgffg/pi-web-access-lean`
 - `@gfgghgftgffg/rpiv-todo-lean`
@@ -22,6 +22,7 @@
 - `@gfgghgftgffg/amox-pi-sync`
 - `@gfgghgftgffg/amox-high-level`
 - `@gfgghgftgffg/pi-task-router-lean`
+- `@gfgghgftgffg/amox-pi-freehand`
 
 | 配置项 | 必填值 |
 | --- | --- |
@@ -38,7 +39,7 @@
 
 **最小权限隔离：** 整个工作流中仅最后的 `npm` job 拥有 `id-token: write` 权限，同时仓库权限降为只读且不安装任何扩展运行时依赖；[scripts/publish-npm.mjs](../scripts/publish-npm.mjs) 会在上传前严格校验检出 SHA、发布 tag、归档文件集合及注册表 SHA-512 `dist.integrity`。
 
-## 首次发布（以 goal 为例）
+## 首次发布（以 Freehand 为例）
 
 由于 OIDC 发布脚本在任何上传前都会拒绝 registry 中不存在的包，因此它无法从零创建全新包名，新包上架须由维护者引导一次：
 
@@ -50,7 +51,7 @@
    ```
 
    执行后查询公共注册表元数据，确认线上的版本号、`dist.integrity` 与 `latest` 标签均与本地已验证归档完全一致（若命令返回结果不明，务必先核查 registry 实际状态，切勿盲目重试）。
-3. **绑定 Trusted Publisher 并激活 OIDC** — 打开 `@gfgghgftgffg/pi-goal-x-lean` 的 npm 包设置页，按上表字段添加专属 Trusted Publisher。确认公共 registry 已可查到首发版本后，回到原 Release 运行记录点击 **Re-run failed jobs**：脚本核对 `dist.integrity` 一致后会自动跳过已上架的 goal 归档，继续发布同批次其余计划包。注意，这种幂等跳过不代表已验证 OIDC 信任——请务必在新建连接的 **2 天**有效窗口内发布下一个经审查的 goal 正式版本，以真正跑通首次 OIDC 上传。
+3. **绑定 Trusted Publisher 并激活 OIDC** — 打开 `@gfgghgftgffg/amox-pi-freehand` 的 npm 包设置页，按上表字段添加专属 Trusted Publisher。确认公共 registry 已可查到首发版本后，回到原 Release 运行记录点击 **Re-run failed jobs**：脚本核对 `dist.integrity` 一致后会自动跳过已上架的 Freehand 归档，继续发布同批次其余计划包。注意，这种幂等跳过不代表已验证 OIDC 信任——请务必在新建连接的 **2 天**有效窗口内发布下一个经审查的 Freehand 正式版本，以真正跑通首次 OIDC 上传。
 
 ## 失败恢复与手动发布
 

@@ -54,7 +54,7 @@ test("no lifecycle hooks anywhere in the workspace tree", () => {
 test("workspace package metadata matches maintenance/manifest.json", () => {
   assert.equal(manifest.schemaVersion, 1);
   assert.doesNotThrow(() => workspaceVersions(repoRoot));
-  assert.equal(workspacePackages.length, 7);
+  assert.equal(workspacePackages.length, 8);
   for (const { entry, dir, pkg } of workspacePackages) {
     assert.equal(entry.id, entry.path.split("/").pop());
     assert.equal(pkg.name, entry.packageName);
@@ -69,6 +69,14 @@ test("workspace package metadata matches maintenance/manifest.json", () => {
       assert.equal(entry.toolContract, false);
       assert.deepEqual(entry.registeredTools, ["task_router"]);
       assert.deepEqual(pkg.dependencies, { "smol-toml": "1.9.0" });
+    } else if (entry.id === "amox-pi-freehand") {
+      assert.equal(entry.maintenanceMode, "manual-fork");
+      assert.equal(entry.releaseVersioning, "independent");
+      assert.equal(entry.toolContract, false);
+      assert.equal(entry.upstreamPackage, undefined);
+      assert.deepEqual(entry.registeredTools, ["freehand_edit"]);
+      assert.deepEqual(pkg.dependencies, {});
+      assert.deepEqual(entry.sourceFiles, pkg.files.filter((path) => path.endsWith(".ts")));
     } else if (["manual-fork", "selective-fork"].includes(entry.maintenanceMode)) {
       assert.match(entry.version, /^0\.1\.\d+$/);
       assert.equal(entry.releaseVersioning, "independent");
@@ -150,7 +158,7 @@ test("each workspace packs its own entrypoint, LICENSE and maintenance records o
     for (const path of entry.sourceFiles ?? []) assert.ok(files.includes(path), `packed tarball is missing declared source ${path}`);
     if (entry.id === "pi-task-router-lean") {
       for (const asset of ["routing.toml", "AGENTS.md", "src/config.mjs", "pi-native/agents/task-router-native-configured.md"]) assert.ok(files.includes(asset), asset);
-    } else if (["manual-fork", "selective-fork"].includes(entry.maintenanceMode)) {
+    } else if (entry.upstreamPackage && ["manual-fork", "selective-fork"].includes(entry.maintenanceMode)) {
       assert.ok(files.includes("core.ts"), `${entry.id} tarball must include its standalone core`);
     }
     assert.ok(!files.some((path) => path.startsWith("packages/") || path.startsWith("node_modules/")));

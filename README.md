@@ -35,6 +35,7 @@ The totals include all registered declarations, including those Pi hides from th
 | [pi-goal-x-lean](packages/pi-goal-x-lean/README.md) | `get_goal` + `goal` tools, `/goal*` | Persistent goals, milestone tracking, autonomous continuation, and completion auditing | Pi `>=1.7.0 <2.0.0` |
 | [amox-pi-sync](packages/amox-pi-sync/README.md) | `/sync-*`, `/delete-session` (no model tools) | Raw agent-data sync over private SSH Git, deletion propagation, targeted session-tree deletion, orphan pruning, backups, and diagnostics | Pi `>=1.1.0`, Git + SSH |
 | [amox-high-level](packages/amox-high-level/README.md) | `/hl*`, `+hl` (no model tools) | Display-only summary cards that stay out of future model context, with summary modes, thinking budgets, history, and Starline menu | Pi `>=1.6.0` |
+| [amox-pi-freehand](packages/amox-pi-freehand/README.md) | `/freehand` (no model tools) | Model-directed context editing with per-model rules, optional review, and Starline support | Pi `>=1.8.0`, shell or `read` + `edit` |
 
 ## Installation
 
@@ -44,12 +45,12 @@ All packages support Linux, macOS, and Windows with Node.js `>=22.19.0` and npm.
 pi install npm:@gfgghgftgffg/pi-web-access-lean
 pi install npm:@gfgghgftgffg/rpiv-todo-lean
 pi install npm:@gfgghgftgffg/pi-subagents-lean
+pi install npm:@gfgghgftgffg/pi-task-router-lean
 pi install npm:@gfgghgftgffg/pi-goal-x-lean
 pi install npm:@gfgghgftgffg/amox-pi-sync
 pi install npm:@gfgghgftgffg/amox-high-level
+pi install npm:@gfgghgftgffg/amox-pi-freehand
 ```
-
-After the package is available on npm, install it with `pi install npm:@gfgghgftgffg/pi-task-router-lean`. The source installer below also supports it.
 
 Update installed npm extensions whenever needed:
 
@@ -75,6 +76,7 @@ node scripts/install-extension.mjs pi-task-router-lean
 node scripts/install-extension.mjs pi-goal-x-lean
 node scripts/install-extension.mjs amox-pi-sync
 node scripts/install-extension.mjs amox-high-level
+node scripts/install-extension.mjs amox-pi-freehand
 ```
 
 To update a checkout-based installation later, run `git pull --ff-only` and re-run that extension's installer script.

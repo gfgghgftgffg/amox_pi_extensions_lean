@@ -121,6 +121,29 @@
       "registeredTools": []
     },
     {
+      "id": "amox-pi-freehand",
+      "path": "packages/amox-pi-freehand",
+      "packageName": "@gfgghgftgffg/amox-pi-freehand",
+      "version": "0.1.0",
+      "entry": "index.ts",
+      "maintenanceMode": "manual-fork",
+      "releaseVersioning": "independent",
+      "toolContract": false,
+      "sourceFiles": [
+        "index.ts",
+        "config.ts",
+        "host-adapter.ts",
+        "host-autoresearch.ts",
+        "host-lifecycle.ts",
+        "structured-tool.ts",
+        "memory-model.ts",
+        "memory.ts",
+        "ui-review.ts",
+        "ui.ts"
+      ],
+      "registeredTools": ["freehand_edit"]
+    },
+    {
       "id": "pi-task-router-lean",
       "path": "packages/pi-task-router-lean",
       "packageName": "@gfgghgftgffg/pi-task-router-lean",

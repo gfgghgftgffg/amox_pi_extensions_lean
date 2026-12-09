@@ -2,7 +2,7 @@
 
 [简体中文](npm-publishing.zh-CN.md)
 
-The repository contains seven independent extension packages, and the [Release workflow](../.github/workflows/release.yml) publishes the verified `.tgz` archive of each released package to public npm via GitHub OIDC Trusted Publishing. Always check the corresponding Release's npm job and public npm metadata for package availability. Any newly introduced package must complete the first-publication bootstrap below before unattended OIDC publishing can run.
+The repository contains eight independent extension packages, and the [Release workflow](../.github/workflows/release.yml) publishes the verified `.tgz` archive of each released package to public npm via GitHub OIDC Trusted Publishing. Always check the corresponding Release's npm job and public npm metadata for package availability. Any newly introduced package must complete the first-publication bootstrap below before unattended OIDC publishing can run.
 
 ## Independent Package Releases
 
@@ -13,7 +13,7 @@ The repository contains seven independent extension packages, and the [Release w
 
 ## Trusted Publisher Configuration
 
-Configure a separate npm Trusted Publisher connection for each of the six packages:
+Configure a separate npm Trusted Publisher connection for each of the release packages listed below.
 
 - `@gfgghgftgffg/pi-web-access-lean`
 - `@gfgghgftgffg/rpiv-todo-lean`
@@ -22,6 +22,7 @@ Configure a separate npm Trusted Publisher connection for each of the six packag
 - `@gfgghgftgffg/amox-pi-sync`
 - `@gfgghgftgffg/amox-high-level`
 - `@gfgghgftgffg/pi-task-router-lean`
+- `@gfgghgftgffg/amox-pi-freehand`
 
 | Setting | Required Value |
 | --- | --- |
@@ -38,7 +39,7 @@ Keep existing connections intact; each new package needs a separate connection a
 
 **Least-privilege job isolation:** Only the final `npm` job in `release.yml` receives `id-token: write`, paired with `contents: read` and zero workspace dependency installation. [scripts/publish-npm.mjs](../scripts/publish-npm.mjs) verifies the checkout SHA, release tag, archive file inventory, and registry SHA-512 integrity before invoking `npm publish`.
 
-## First publication (goal example)
+## First publication (Freehand example)
 
 Because the OIDC publisher rejects a missing npm package identity before any uploads, it cannot bootstrap a brand-new package name on `registry.npmjs.org` by itself.
 
@@ -50,7 +51,7 @@ Because the OIDC publisher rejects a missing npm package identity before any upl
    ```
 
    Inspect public registry metadata afterward to confirm the published version, `dist.integrity`, and `latest` dist-tag match your verified archive (if the command outcome is ambiguous, check the registry before attempting any retry).
-3. **Bind the Trusted Publisher & exercise OIDC** — Open `@gfgghgftgffg/pi-goal-x-lean`'s package settings on npm and add its Trusted Publisher using the table above. Once the initial version is visible on the public registry, run **Re-run failed jobs** on the original Release workflow: the script will see the matching `dist.integrity`, skip re-uploading that archive, and finish any remaining planned packages. Note that this idempotent skip does not exercise OIDC trust — publish the next reviewed version of that package within **2 days** so the new OIDC connection completes its first live upload inside npm's activation window.
+3. **Bind the Trusted Publisher & exercise OIDC** — Open `@gfgghgftgffg/amox-pi-freehand`'s package settings on npm and add its Trusted Publisher using the table above. Once the initial version is visible on the public registry, run **Re-run failed jobs** on the original Release workflow: the script will see the matching `dist.integrity`, skip re-uploading that archive, and finish any remaining planned packages. Note that this idempotent skip does not exercise OIDC trust — publish the next reviewed version of that package within **2 days** so the new OIDC connection completes its first live upload inside npm's activation window.
 
 ## Failure Recovery and Manual Releases
 

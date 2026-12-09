@@ -2,6 +2,13 @@
 
 Base: 80d21dfaeddecf33c389e83078a7fdbcb442823e
 Release after verified merge: @gfgghgftgffg/pi-goal-x-lean@0.1.13
+Release after human merge: @gfgghgftgffg/amox-pi-freehand@0.1.0
+
+<!-- amox-release-summary:@gfgghgftgffg/amox-pi-freehand@0.1.0:start -->
+- Add Freehand as a standalone extension requiring Pi 1.8.0 or later. After each tool round the model sees context usage and elapsed time and can shorten, drop, or restore session entries; `on` is the default mode, with `ask` and `off` available per model.
+- Context edits stay on the active Pi session branch and are checked against current entry revisions. Freehand rejects stale proposals and edits that would separate a tool result from its call, and keeps original entries and images available for restore within Pi's retained history.
+- `/freehand` saves per-model rules and exclusions, `/freehand ask` reviews each proposed edit before it applies, `/freehand review` reopens pending proposals, optional `threshold` and `perToolRun` reminders stay off by default, and the Starline `FH` capsule and optional `freehand_edit` tool are supported.
+<!-- amox-release-summary:@gfgghgftgffg/amox-pi-freehand@0.1.0:end -->
 
 <!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.13:start -->
 - On non-Windows hosts, timed-out goal verification commands now stop the shell’s process group, so children in that group no longer keep completion waiting by holding the output pipes open. Windows keeps its existing cleanup behavior.

@@ -162,7 +162,7 @@ test("public docs describe local Pi, reviewed npm publication and independent in
   for (const entry of JSON.parse(read("maintenance/manifest.json")).packages) {
     for (const doc of [english, readme]) {
       assert.ok(doc.includes(`pi install npm:${entry.packageName}`));
-      assert.doesNotMatch(doc, /source[- ]preview|源码预览/);
+      assert.doesNotMatch(doc, /source[- ]preview|源码预览|freehand-host|amox-freehand-preview/);
     }
     assert.ok(english.includes(`node scripts/install-extension.mjs ${entry.id}`));
     assert.ok(readme.includes(`node scripts/install-extension.mjs ${entry.id}`));
@@ -170,8 +170,11 @@ test("public docs describe local Pi, reviewed npm publication and independent in
     for (const file of ["README.md", "README.zh-CN.md"]) {
       const doc = read(`${entry.path}/${file}`); assert.doesNotMatch(doc, /pi install git:|phase 1/);
       assert.ok(doc.includes(`node scripts/install-extension.mjs ${entry.id}`));
-      assert.ok(doc.includes(`pi install npm:${entry.packageName}`)); assert.ok(doc.includes("pi update --extensions"));
-      assert.doesNotMatch(doc, /source[- ]preview|源码预览/);
+      assert.ok(doc.includes(`pi install npm:${entry.packageName}`));
+      assert.ok(doc.includes("pi update --extensions"));
+      assert.doesNotMatch(doc, /source[- ]preview|源码预览|freehand-host|amox-freehand-preview/);
+      assert.doesNotMatch(doc, /git clone[^\n]*--branch/);
+      if (entry.id === "amox-pi-freehand") assert.match(doc, /git clone https:\/\/github\.com\/gfgghgftgffg\/amox_pi_extensions_lean\.git/);
       assert.doesNotMatch(doc, /^#{1,6} .*?(?:reviewed upgrade|previous upgrade|lean-author review|upgrade history|change ?log|release notes|本次审查|历史审查|作者审查|已审核升级|升级历史|更新日志)/im);
       assert.match(doc, /\[MAINTENANCE\.md\]\(MAINTENANCE\.md\)/);
     }
@@ -180,12 +183,14 @@ test("public docs describe local Pi, reviewed npm publication and independent in
 test("publication docs describe availability checks and first-publication setup without release snapshots", () => {
   const english = read("README.md"), chinese = read("README.zh-CN.md");
   const npmEnglish = read("docs/npm-publishing.md"), npmChinese = read("docs/npm-publishing.zh-CN.md");
-  assert.match(npmEnglish, /seven independent extension packages/);
+  assert.match(npmEnglish, /eight independent extension packages/);
+  assert.match(npmEnglish, /^## First publication \(Freehand example\)$/m);
   assert.match(npmEnglish, /corresponding Release's npm job and public npm metadata for package availability/);
   assert.match(npmEnglish, /each new package needs a separate connection after its first publication/);
   assert.match(npmEnglish, /OIDC publisher rejects a missing npm package identity before any uploads/);
   assert.match(npmEnglish, /skip does not exercise OIDC trust/);
-  assert.match(npmChinese, /七个独立扩展包/);
+  assert.match(npmChinese, /八个独立扩展包/);
+  assert.match(npmChinese, /^## 首次发布（以 Freehand 为例）$/m);
   assert.match(npmChinese, /实际可用性以对应 Release 的 npm job 和公共 npm 元数据为准/);
   assert.match(npmChinese, /每个新包按下节完成首发后，单独配置自己的连接/);
   assert.match(npmChinese, /OIDC 发布脚本在任何上传前都会拒绝 registry 中不存在的包/);
@@ -197,6 +202,7 @@ test("publication docs describe availability checks and first-publication setup 
     const intro = doc.split("\n## ")[0];
     assert.doesNotMatch(intro, /\b\d+\.\d+\.\d+\b|not yet on npm|尚未上架/);
     assert.doesNotMatch(doc, /amox-pi-sync` (?:package is not published yet|尚未发布)/);
+    assert.doesNotMatch(doc, /freehand-host|GitHub branch|GitHub 分支分发|preview is distributed|预览版通过/);
   }
   for (const doc of [npmEnglish, npmChinese]) assert.match(doc, /OIDC/);
   for (const doc of [english, chinese, npmEnglish, npmChinese]) {
@@ -212,10 +218,10 @@ test("publication docs describe availability checks and first-publication setup 
     if (entry.id === "pi-goal-x-lean") {
       assert.match(doc, /does not copy the engine/);
       assert.match(doc, /exact npm tarballs with SHA-512 integrity/);
-    } else if (!entry.upstreamPackage) {
+    } else if (entry.id === "pi-task-router-lean") {
       assert.match(doc, /bundled `routing.toml` is the default configuration/);
       assert.match(doc, /test:pi-native/);
-    } else {
+    } else if (entry.upstreamPackage) {
       assert.match(doc, /不代表当前 CI\/发布结果或现行审批要求/);
       assert.match(doc, /对比 manifest 中当前固定版本\/revision 与目标源码/);
     }

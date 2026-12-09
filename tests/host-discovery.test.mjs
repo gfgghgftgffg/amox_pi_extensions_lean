@@ -21,8 +21,9 @@ const manifest = JSON.parse(readFileSync(join(repoRoot, "maintenance/manifest.js
 const entryPaths = manifest.packages.map((entry) => resolve(repoRoot, entry.path, entry.entry));
 const goalTools = ["get_goal", "create_goal", "update_goal", "set_goal_tasks", "update_goal_task",
   "goal_questionnaire", "propose_goal_draft"];
-const expectedTools = ["web_access", "todo", "subagent", ...goalTools, "goal", "task_router"];
-const expectedActiveTools = expectedTools;
+const activeFacades = ["web_access", "todo", "subagent", ...goalTools, "goal"];
+const expectedTools = [...activeFacades, "freehand_edit", "task_router"];
+const expectedActiveTools = [...activeFacades, "task_router"];
 const upstreamToolNames = [
   "web_search",
   "source_check",

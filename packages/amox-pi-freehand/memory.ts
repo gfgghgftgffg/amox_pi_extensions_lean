@@ -352,13 +352,16 @@ export class FreehandMemory {
         if (!existsSync(path)) atomicWrite(path, `${JSON.stringify(original)}\n`);
       }
     }
-    const receipts = [...new Map([...applied, ...state.receipts].map((item) => [item.id, item])).values()].slice(-receiptLimit);
+    // Inherited commits can lack a local receipt. Keep the local journal in arrival order.
+    const localIds = new Set(state.receipts.map(receipt => receipt.id));
+    const receipts = [...applied.filter(receipt => !localIds.has(receipt.id)), ...state.receipts].slice(-receiptLimit);
     let contents: string | undefined;
     if (!preserveShellEdits) {
       const numberedRows = rows.map((row, index) => ({ ...row, n: index + 1 }));
       const view = digest([snapshot.scope, numberedRows]);
       state.publishedView = view;
       const header = { type: "transcript", version: 1, scope: snapshot.scope, view: rangeView(rows.length, view),
+        editHelp: 'Append one range using this view and row numbers n. The first row takes content and remaining rows are dropped. For individual edits append {"type":"proposal","id":"fresh-id","scope":"HEADER_SCOPE","edits":[{"id":"ENTRY_ID","rev":"ENTRY_REV","op":"drop"}]}. Ops: drop, restore, replace or summary (with text). Keep tool groups paired. Originals are in originals/<id>.json.',
         pending: state.pending?.id, approved: state.approved?.id, recovering: state.recovering };
       contents = [header, ...numberedRows, ...receipts.map((receipt) => ({ type: "receipt", ...receipt }))]
         .map((line) => JSON.stringify(line)).join("\n") + "\n";
@@ -465,8 +468,6 @@ export class FreehandMemory {
 export function memoryPrompt(view: Pick<MemoryView, "transcriptPath">): string {
   return [
     `Transcript file: ${JSON.stringify(view.transcriptPath)}`,
-    'Range edit: append {"view":"HEADER_VIEW","replaces":[4,6],"content":"kept facts"} using the header view and row numbers n. The first row takes the summary and the rest are dropped; omit content to drop all of them, and [4] targets one row.',
-    'Otherwise append {"type":"proposal","id":"fresh-id","scope":"HEADER_SCOPE","edits":[{"id":"ENTRY_ID","rev":"ENTRY_REV","op":"drop"}]} with ops drop, replace or summary (plus text), or restore for the original.',
-    "Keep a toolGroup's call and results together; protected and archived rows are read-only. originals/<id>.json holds the untrimmed row.",
+    'The rows are conversation history for this branch. To edit it, append {"view":"HEADER_VIEW","replaces":[4,6],"content":"summary"} using the header view and row numbers. Omit content to drop the range. The header describes other edits.',
   ].join("\n");
 }

@@ -1,6 +1,6 @@
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { ContextEditableContent, ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { createFreehandModelChoice, defaultFreehandConfig, freehandConfigPath, loadFreehandConfig, saveFreehandConfig } from "./config.ts";
 import { hostSnapshot, isDelegated, type HostSnapshot } from "./host-adapter.ts";
 import { installFreehandHost } from "./host-lifecycle.ts";
@@ -36,15 +36,14 @@ function protectedIds(branch: readonly SessionEntry[]): string[] {
   return [...protect];
 }
 
-function originalText(original: ReturnType<FreehandMemory["recall"]>): string {
-  if (!original) return "";
-  const content = original.type === "message" ? original.message.content : original.content;
+function reviewText(content: ContextEditableContent | undefined): string {
+  if (content === undefined) return "";
   if (typeof content === "string") return content;
   return content.map(block => {
     if (block.type === "text") return block.text;
     if (block.type === "image") return `[image ${block.mimeType}]`;
-    if (block.type === "toolCall") return `[tool ${block.name}]`;
-    return "";
+    if (block.type === "toolCall") return `[tool ${block.name}] ${JSON.stringify(block.arguments)}`;
+    return `[${block.type}]`;
   }).filter(Boolean).join("\n");
 }
 
@@ -90,12 +89,16 @@ export default function freehand(pi: ExtensionAPI): void {
     const leafId = session.getLeafId();
     const decisions = await reviewFreehandItems(ctx, proposal.edits.map(edit => {
       const row = view.rows.find(item => item.id === edit.id);
+      const original = memory.recall(session, edit.id);
+      const current = snapshot.projection.find(entry => entry.sourceEntry.id === edit.id)?.messages[0];
+      const visible = current?.role === "user" || current?.role === "assistant" || current?.role === "toolResult";
       return {
         id: edit.id,
+        op: edit.op,
         label: `${row?.role ?? "entry"} ${edit.id} · proposed ${edit.op}`,
-        originalText: originalText(memory.recall(session, edit.id)),
+        currentText: visible ? reviewText(current.content) : "[absent from context]",
+        originalText: reviewText(original?.type === "message" ? original.message.content : original?.content),
         proposedText: "text" in edit ? edit.text : undefined,
-        restoreOnly: edit.op === "restore",
         path: row?.original ? join(dirname(view.transcriptPath), row.original) : undefined,
       };
     }));
@@ -106,9 +109,14 @@ export default function freehand(pi: ExtensionAPI): void {
       synchronize(snapshot);
       return false;
     }
-    const adjustments: MemoryAdjustment[] = decisions.map(decision => decision.action === "shorten"
-      ? { id: decision.id, op: "replace", text: decision.replacement }
-      : { id: decision.id, op: decision.action });
+    // Accepted items keep the exact operation and text already in the proposal.
+    const adjustments: MemoryAdjustment[] = [];
+    for (const decision of decisions) {
+      if (decision.action === "accept") continue;
+      adjustments.push(decision.action === "shorten"
+        ? { id: decision.id, op: "replace", text: decision.replacement }
+        : { id: decision.id, op: decision.action });
+    }
     const options = memoryOptions(snapshot);
     try {
       memory.review(session, id, adjustments, options);

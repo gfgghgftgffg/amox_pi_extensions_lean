@@ -84,6 +84,22 @@ test("shell proposal, persisted per-entry review, native application, media reca
   assert.deepEqual(session.getEntry(first), original);
 });
 
+test("a newly applied receipt stays visible after twelve rejected proposals", (t) => {
+  const { memory, session } = fixture(t);
+  const id = session.appendMessage(user("long original"));
+  const view = memory.sync(session);
+  const summary = edit(view, id, "summary", "short");
+  for (let i = 0; i < 12; i++) {
+    write(view, proposal(view, "stale-" + i, { ...summary, rev: "stale" }));
+    assert.equal(memory.sync(session).receipts.at(-1).status, "rejected");
+  }
+  write(view, proposal(view, "valid", summary));
+  apply(memory, session, "valid");
+  const receipts = memory.sync(session).receipts;
+  assert.equal(receipts.length, 12);
+  assert.deepEqual(receipts.at(-1), { id: "valid", status: "applied" });
+});
+
 test("rejects duplicate targets, protected entries and stale revisions without applying any edit", (t) => {
   const { memory, session } = fixture(t);
   const sys = session.appendMessage({ role: "system", content: "rules", timestamp: 1 });

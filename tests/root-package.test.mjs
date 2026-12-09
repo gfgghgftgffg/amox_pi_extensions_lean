@@ -74,7 +74,7 @@ test("workspace package metadata matches maintenance/manifest.json", () => {
       assert.equal(entry.releaseVersioning, "independent");
       assert.equal(entry.toolContract, false);
       assert.equal(entry.upstreamPackage, undefined);
-      assert.deepEqual(entry.registeredTools, []);
+      assert.deepEqual(entry.registeredTools, ["freehand_edit"]);
       assert.deepEqual(pkg.dependencies, {});
       assert.deepEqual(entry.sourceFiles, pkg.files.filter((path) => path.endsWith(".ts")));
     } else if (["manual-fork", "selective-fork"].includes(entry.maintenanceMode)) {

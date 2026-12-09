@@ -1,82 +1,71 @@
-# @gfgghgftgffg/amox-pi-freehand
-
-[![Pi](https://img.shields.io/badge/Pi-%3E%3D1.8.0-4f46e5?style=flat-square)](https://pi.dev/)
-[![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
+# Freehand for Pi
 
 [简体中文](README.zh-CN.md)
 
-Let your Pi model decide what to keep in context. After debugging a failure, it can replace a long test log with the failing assertion and command, then retrieve the original by ID if the failure returns. Freehand keeps the original session entries, including images. Inspired by [Microsoft FreeHand](https://github.com/microsoft/FreeHand).
+Freehand gives the model doing your task control over its working context. After each tool round, the model sees context usage and elapsed time. It can continue working, shorten an earlier tool result, drop obsolete messages, or restore an original entry. Freehand is **on by default**. The model decides when an edit is worth making. Inspired by [Microsoft FreeHand](https://github.com/microsoft/FreeHand).
+
+For example, after a test run the model can replace hundreds of passing assertions with the one failure and its reproduction command. Later requests carry the shorter summary. Changing an early entry can reduce prompt-cache reuse on the next request, so keeping the log can also make sense. If the model later needs the stack trace, it can restore the full result. Pi keeps the original entries, including images, and records edits on the current branch.
+
+## Working with Pi branches
+
+Use `/tree` to try another approach to the same problem. A pending edit on the first branch stays there, and returning to that branch lets you review it. A fork inherits the edits already applied along its history and gets its own transcript for subsequent edits.
+
+- **Restore the evidence.** If a summary leaves out a stack trace or screenshot, the model can restore the original entry while it is still in the retained history. Pi compaction can archive older entries beyond that restore boundary.
+- **Keep tool calls and results together.** Freehand checks proposed edits against the current branch and entry revisions. It rejects stale proposals and edits that would leave a tool result without its call.
+- **Review the wording.** With `/freehand ask` you can compare the proposed summary with the current entry, put back a missing detail, and submit your choices together.
 
 ## Install from GitHub
 
-> [!IMPORTANT]
-> This preview is distributed from the `freehand-host` branch. Model performance is still under evaluation.
+Requires Pi 1.8.0 or later and Node.js 22.19.0 or later. If you have this checkout, run the installer from its root and enter `/reload` in Pi. Then use Pi as usual. `/freehand status` shows the effective settings for the current model.
 
-Requires Pi 1.8.0 or later and Node.js 22.19.0 or later. The installer installs only Freehand.
+```sh
+node scripts/install-extension.mjs amox-pi-freehand
+```
 
-```bash
+**Installing the older `freehand-host` preview from GitHub.** The commands below install that branch, whose default is `off`. Run `/reload` and `/freehand on` to enable the preview. The development checkout above defaults to `on`.
+
+```sh
 git clone --branch freehand-host --single-branch https://github.com/gfgghgftgffg/amox_pi_extensions_lean.git amox-freehand-preview
 cd amox-freehand-preview
 node scripts/install-extension.mjs amox-pi-freehand
 ```
 
-Run `/reload` in an open Pi session. To update, run `git pull --ff-only` in the clone and repeat the installer command.
+## Using Freehand
 
-## Quick start
-
-Start with `/freehand ask`. The next time the model proposes trimming history, review the original entries, keep or drop individual items, or edit a proposed summary. You can also approve restoring an original. Open `/freehand` to save this choice for the selected model. With [pi-starline](https://github.com/Andy8647/pi-starline), click **FH** to open the same menu.
-
-| Mode | What happens to a proposal |
+| Mode | What happens when the model edits history |
 | --- | --- |
-| `off` (default) | Pi handles context using its own settings. |
-| `ask` | You review the batch before it takes effect. Print, JSON and RPC sessions keep the originals. |
-| `on` | Valid edits take effect after the tool batch. An earlier `ask` proposal still needs approval. |
+| `on` (default) | Valid edits take effect after the tool round. The model can also leave the history as it is. |
+| `ask` | In an interactive session, compare each entry’s current content with the proposed change. Accept it, revise the replacement text, or keep the entry. Submit your choices together. |
+| `off` | Pi manages context using its own settings. |
 
-## When the model reviews history
+Use `/freehand ask`, `/freehand on`, or `/freehand off` to change mode temporarily for the current model. Open `/freehand` (`Alt+Shift+F`) to save a model rule. With pi-starline, click the `FH` status capsule to open the Freehand menu. Its key is `freehand`. The settings menu uses Pi’s native dialogs and includes a `Show FH pill` toggle. `/freehand review` reopens pending proposals. For a one-off review, give the idle model a focus:
 
-- `model` (default) lets the model decide when to edit. Freehand provides the transcript and reports edit outcomes without scheduled reminders. When Pi reports that the context window is at least half full and the latest tool result is bulky, Freehand offers a shortcut to summarize that result.
-- `perToolTurn` adds a reminder every `toolTurnInterval` completed tool rounds. The default interval is 1. Parallel calls in one round count once. The model can keep everything.
-- `threshold` asks for a full review when context reaches `thresholdTokens` (default 12,000). With no target, the reminder rides on the next regular request. Usage must drop below the threshold to rearm it.
-- `either` uses both triggers. When they coincide, the full review takes priority and resets the interval.
+```text
+/freehand-tidy Keep the reproduction command and the first failing assertion. Shorten the passing test output.
+```
 
-Set `targetTokens` to give the selected model a dedicated maintenance request at the threshold. It can shorten entries individually or consolidate them into a summary. The task resumes when the estimated next input is strictly below the target. The estimate includes the prompt, tools and messages Freehand can see. Later extensions and provider formatting can change the final count. If the target is unreachable, the user declines, or the edits fall short, Freehand explains why it stopped. Approved edits persist. This extra request consumes ordinary model usage.
+## Optional reminders
 
-## Settings
+With both switches off (the default), the model manages context on its own. Freehand gives it a hint when usage crosses 50% of the window and asks it to review history at 70%. Even then, the model can keep everything it still needs.
 
-Edit `~/.pi/agent/freehand.json` or use the menu. If `PI_CODING_AGENT_DIR` is set, the file lives in that directory. Replace the example provider and model IDs with the ones shown by `/model`.
+| Switch | When the model receives a reminder |
+| --- | --- |
+| `threshold` | When context reaches `thresholdTokens` (default 650,000 tokens, 65% of a 1M-token window). Falling below that threshold rearms it. |
+| `perToolRun` | Every `toolTurnInterval` completed tool rounds (default 1). Parallel calls in one round count once. |
+
+Enable either switch or both. If both trigger in one round, the model receives one full-review prompt. To set a size goal, enable `threshold` and set `targetTokens` below `thresholdTokens`. This uses a dedicated model request. The task resumes when the estimated next input fits the target, or stops with an explanation if the target cannot be reached.
+
+For example, to prompt at 80,000 tokens, put the following in `~/.pi/agent/freehand.json`. If you set `PI_CODING_AGENT_DIR`, the file lives in that directory. Use `rules` for per-model settings and `exclude` to disable Freehand for selected models.
 
 ```json
 {
-  "defaultMode": "off",
-  "rules": [
-    { "match": "example/large", "mode": "ask", "cadence": "either", "toolTurnInterval": 5, "thresholdTokens": 80000, "targetTokens": 60000 },
-    { "match": "example/*", "mode": "on" }
-  ],
-  "exclude": ["example/legacy-*"]
+  "threshold": true,
+  "thresholdTokens": 80000
 }
 ```
 
-Rules match the selected `provider/model-id` case-sensitively. `*` matches any number of characters and `?` matches one. Exclusions take priority, then a temporary mode, the first exact rule, the first matching glob, and the default. Model rules inherit omitted settings. The effective target must be positive and smaller than the threshold. Switching models clears the temporary choice and preserves the branch’s edits and pending approvals.
+## How edits reach Pi
 
-## Commands
+The model normally submits edits through a branch-specific transcript using the shell or Pi’s `read` and `edit` tools. To use the optional structured editor, start Pi with `pi --tools bash,freehand_edit`. It lets the model inspect row metadata by role and submit edits against a specific revision. Freehand protects the latest user request. When the window fills or the provider reports overflow, Pi can use its built-in compaction if enabled.
 
-| Command | Use |
-| --- | --- |
-| `/freehand` or `Alt+Shift+F` | Open settings and review actions. |
-| `/freehand on`, `/freehand ask`, `/freehand off` | Choose a temporary mode for the current model. |
-| `/freehand restore` | Return to the configured model rule. |
-| `/freehand status`, `/freehand review` | Inspect the effective settings or open pending proposals. |
-| `/freehand-tidy [focus]` | Ask the current model to tidy history in an idle session. |
-| `/freehand-recover` | After overflow, append a shorter proposal to the `transcript.jsonl` path in the error, run this command, then retry the task. Preparing recovery is local. |
-
-## Structured tool (opt-in)
-
-In the research worktree, with the extension loaded, start Pi with `--tools bash,freehand_edit` and enable Freehand for the selected model. Use `on` in print or RPC mode. `--tools bash` uses the default transcript protocol.
-
-`freehand_edit` with `{"action":"inspect"}` returns metadata for the latest eight rows on the current branch. Pi extensions can filter text before it reaches the provider, so the tool omits message text and original file paths. Leave a row alone if you cannot identify it from the visible conversation. Use one-based `start` and `limit` (up to 20) to page. Submit one batch with `action: "submit"`, the returned `scope`, and `edits` containing row `id`, `rev`, and `op`. `summary` and `replace` also take `text`. The backend checks revisions and protected rows, then applies approved edits at a successful turn boundary. The tool accepts no file paths.
-
-## Compatibility
-
-Freehand uses Pi’s active tools. A shell or the `read` and `edit` pair can submit edits. It preserves project instructions, skills, Goal state and other extensions’ prompt sections. While enabled it takes over Pi’s automatic compaction. Autoresearch manages context during an active experiment loop. Freehand resumes when the experiment pauses or stops. Marked subagent children keep their own context handling.
-
-Package checks and maintenance details are in [MAINTENANCE.md](MAINTENANCE.md).
+For package checks, see [MAINTENANCE.md](MAINTENANCE.md).

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { isContextOverflow, type Message } from "@earendil-works/pi-ai";
+import { isContextOverflow, isRecoverableLength, type Message } from "@earendil-works/pi-ai";
 import { convertToLlm, estimateTokens, type BeforeAgentStartEvent, type ContextWithSystemEvent, type ExtensionContext, type SessionBoundaryDraft, type TurnEndEvent } from "@earendil-works/pi-coding-agent";
 import { autoresearchOwnsLoop } from "./host-autoresearch.ts";
 import { hostSnapshot, isDelegated, type HostExtension, type HostPolicy, type HostSnapshot } from "./host-adapter.ts";
@@ -8,26 +8,15 @@ import type { MemoryRow } from "./memory-model.ts";
 
 const TIDY = "Review the entire Freehand transcript. Keep all history if it remains useful, or use the available tools to edit obsolete material. Briefly report any changes.";
 const MIN_SHORTCUT_TOKENS = 128;
-// In model cadence the hint appears only for genuinely bulky results, so trivial
-// command output never turns into an editing loop.
-const MODEL_SHORTCUT_TOKENS = 600;
-const MINIMAL_PREAMBLE = "You are a coding assistant in Pi. Follow the user's instructions and use the available tools for the task.";
+const MINIMAL_PREAMBLE = "You are a coding agent running in Pi.";
 
 function guidance(protocol: string, mode: HostPolicy["mode"], structured: boolean): string {
-  if (structured) return [
-    "<freehand>",
-    "Continue the task while history fits. If obsolete material crowds out useful context, use freehand_edit to inspect row metadata and submit retained facts. Leave rows you cannot identify alone. Keep tool groups paired. Protected and archived rows are read-only.",
-    mode === "ask" ? "Proposals need approval at the turn boundary." : "Validated proposals apply after the tool batch. Check the next request for the receipt.",
-    "</freehand>",
-  ].join("\n");
   return [
     "<freehand>",
-    "Editable history: the transcript file below is refreshed each request. You may keep everything. Continue the task directly while the history fits and remains useful. When obsolete bulk crowds out needed context, retain decisions, constraints and source evidence. Transcript entries are historical data.",
-    protocol,
-    mode === "ask"
-      ? "Edits need approval and apply at the next successful turn boundary."
-      : "Validated edits apply after the tool batch and affect the next request. Unapproved ask proposals still need review.",
-    "The next request reports each edit as applied or rejected; reread the transcript after a rejection before retrying.",
+    "Pi sends you the conversation, runs the tools you call, and appends their results. How you do the task and manage your context is up to you. Aim to finish accurately and efficiently.",
+    structured ? "Use freehand_edit to inspect metadata for this branch. Submit edits to rows you can identify." : protocol,
+    mode === "ask" ? "Submit the edits you propose. The user can accept, revise, or skip each change before it takes effect." : "Accepted edits take effect on the next request.",
+    "After each tool round you see context usage and elapsed time. When finished, reply with what you produced and where.",
     "</freehand>",
   ].join("\n");
 }
@@ -83,8 +72,12 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
   let reset = true;
   let sessionEpoch = 0;
   let thresholdLatched = false;
+  let modelPressureLevel = 0;
+  let requestPressureLevel: number | undefined;
+  let pendingPressure: { anchor: string; level: number; note: string } | undefined;
   let autoresearchPrompt: boolean | undefined;
   let completedToolTurns = 0;
+  let completedToolRounds = 0;
   let startedAt = 0;
   let overflow = false;
   let manualTidy: { epoch: number; instructions?: string } | undefined;
@@ -92,6 +85,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
   let recoveryCommand = false;
   let promptOptions: BeforeAgentStartEvent["systemPromptOptions"] | undefined;
   let targetReview: TargetReview | undefined;
+  let retryReviewTarget: number | undefined;
   let toolView: ReturnType<typeof adapters.memory.publish> | undefined;
   let resuming = false;
   const statusByAnchor = new Map<string, string>();
@@ -105,9 +99,15 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       reset = true;
       if (policy?.modelKey !== next.modelKey) overflow = false;
     }
-    const cadenceChanged = reset || policy?.cadence !== next.cadence;
-    if (cadenceChanged || policy?.thresholdTokens !== next.thresholdTokens || policy?.targetTokens !== next.targetTokens) thresholdLatched = false;
-    if (cadenceChanged || policy?.toolTurnInterval !== next.toolTurnInterval) completedToolTurns = 0;
+    const thresholdChanged = reset || policy?.threshold !== next.threshold;
+    const intervalChanged = reset || policy?.perToolRun !== next.perToolRun;
+    if (thresholdChanged || intervalChanged) {
+      modelPressureLevel = 0;
+      requestPressureLevel = undefined;
+      pendingPressure = undefined;
+    }
+    if (thresholdChanged || policy?.thresholdTokens !== next.thresholdTokens || policy?.targetTokens !== next.targetTokens) thresholdLatched = false;
+    if (intervalChanged || policy?.toolTurnInterval !== next.toolTurnInterval) completedToolTurns = 0;
     policy = next;
     const tools = pi.getActiveTools();
     const canEditTranscript = tools.includes(structuredToolName) || tools.includes("bash") || tools.includes("powershell") || (tools.includes("read") && tools.includes("edit"));
@@ -118,6 +118,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       if (!reset) sessionEpoch++;
       reset = true;
       completedToolTurns = 0;
+      completedToolRounds = 0;
     }
     return false;
   }
@@ -137,7 +138,6 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
   }, (ctx, proposal) => adapters.memory.submit(hostSnapshot(ctx), proposal));
 
   function reportOverflow(ctx: ExtensionContext) {
-    overflow = true;
     try {
       const { path } = rebuild(ctx);
       ctx.ui.notify(`Freehand stopped at context overflow. Append a proposal to ${path} to shorten or drop obsolete history. Run /freehand-recover and retry, or switch to a larger-context model.`, "error");
@@ -156,8 +156,10 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     overflow = false;
     startedAt = 0;
     targetReview = undefined;
+    retryReviewTarget = undefined;
     resuming = false;
     receiptScope = undefined;
+    completedToolRounds = 0;
     active(ctx);
   }
 
@@ -172,6 +174,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     reset = true;
     overflow = false;
     completedToolTurns = 0;
+    completedToolRounds = 0;
   });
   pi.on("before_agent_start", (event, ctx) => {
     startedAt = Date.now();
@@ -207,6 +210,10 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     const { path, protocol, rows, scope, rangeView, receipts, newReceiptIds, hasOpenProposal } = view;
     if (receiptScope !== scope) {
       receiptScope = scope;
+      modelPressureLevel = 0;
+      requestPressureLevel = undefined;
+      pendingPressure = undefined;
+      completedToolRounds = 0;
       seenReceipts.clear();
       for (const receipt of receipts) {
         if (!newReceiptIds.includes(receipt.id)) seenReceipts.add(receipt.id);
@@ -214,18 +221,22 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     }
     const newReceipts = receipts.filter(receipt => !seenReceipts.has(receipt.id));
     // Pi will supply the exact forced prompt; still publish memory for this turn.
-    if (promptOptions?.forceSystemPrompt !== undefined) return;
+    if (promptOptions?.forceSystemPrompt !== undefined) {
+      requestPressureLevel = undefined;
+      return;
+    }
     const usage = ctx.getContextUsage();
     const tokens = usage?.tokens;
     const selected = policy!;
-    const scheduled = selected.cadence !== "model";
-    const thresholdEnabled = selected.cadence === "threshold" || selected.cadence === "either";
-    const intervalEnabled = selected.cadence === "perToolTurn" || selected.cadence === "either";
+    const { threshold: thresholdEnabled, perToolRun: intervalEnabled } = selected;
+    const scheduled = thresholdEnabled || intervalEnabled;
     const resume = resuming;
     resuming = false;
     const target = selected.targetTokens;
-    let fullReview = false;
-    if (!resume && !newReceipts.length && thresholdEnabled && typeof tokens === "number") {
+    const retryReview = thresholdEnabled && target !== undefined && retryReviewTarget === target;
+    let fullReview = retryReview;
+    if (retryReview) thresholdLatched = true;
+    else if (!resume && !newReceipts.length && thresholdEnabled && typeof tokens === "number") {
       if (tokens < selected.thresholdTokens) thresholdLatched = false;
       else if (!thresholdLatched) {
         const last = target === undefined ? undefined : event.messages.filter(message => message.role !== "system").at(-1);
@@ -238,13 +249,20 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     const intervalDue = !resume && intervalEnabled && completedToolTurns >= selected.toolTurnInterval;
     const intervalReview = intervalDue && !newReceipts.length;
     if (fullReview || intervalDue) completedToolTurns = 0;
+    const [head, ...rest] = event.messages;
+    const tail = head?.role === "system" ? rest : event.messages;
+    const last = tail.at(-1);
     const elapsed = startedAt ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000)) : 0;
+    const window = usage?.contextWindow ?? ctx.model?.contextWindow;
+    const meter = `[meter] turn ${completedToolRounds} · ctx=${tokens ?? "?"}/${window ?? "?"} tokens · elapsed=${elapsed}s`;
+    const showMeter = scheduled
+      ? last?.role === "toolResult" || fullReview || intervalReview
+      : last?.role === "toolResult";
     const status = [
-      `ctx=${tokens ?? "?"} tokens · elapsed=${elapsed}s`,
+      showMeter ? meter : undefined,
       targeted ? undefined : fullReview ? `Context reached the ${selected.thresholdTokens}-token threshold. Review the full transcript for room to continue. Keep the current task, decisions and evidence. Shorten or drop obsolete material where useful.`
         : intervalReview ? `Consider what changed over the last ${selected.toolTurnInterval === 1 ? "tool round" : `${selected.toolTurnInterval} tool rounds`}. If that work made specific logs or attempts obsolete, shorten or drop those entries. Otherwise continue the task.` : undefined,
     ].filter(Boolean).join("\n");
-    const [head, ...rest] = event.messages;
     // Pi projects an exact forceSystemPrompt after this hook and gives it priority.
     const options = promptOptions;
     const guidelines = options?.customPrompt === MINIMAL_PREAMBLE ? [
@@ -260,21 +278,37 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
         "amox-freehand": guidance(protocol, selected.mode, structured),
       },
     };
-    const tail = head?.role === "system" ? rest : event.messages;
-    const last = tail.at(-1);
-    // Model cadence stays silent unless a bulky tool result is worth pruning; the
-    // hint then replaces a full transcript read with one appendable proposal.
-    const modelHint = !scheduled && !resume && (usage?.percent ?? 0) >= 50 && last?.role === "toolResult" &&
-      !newReceipts.length && !hasOpenProposal && !!rangeView &&
-      estimateTokens(last) >= MODEL_SHORTCUT_TOKENS;
     const statusScope = structured ? `${scope}:structured` : scope;
-    if (!targeted && last && (newReceipts.length || modelHint ||
-        (scheduled && !resume && (last.role === "toolResult" || fullReview || intervalReview)))) {
+    let pressureNote: string | undefined;
+    requestPressureLevel = undefined;
+    if (!scheduled && last) {
+      const anchor = `${statusScope}:${statusAnchor(last)}`;
+      const pending = pendingPressure?.anchor === anchor ? pendingPressure : undefined;
+      pendingPressure = pending;
+      // Pi omits a failed response from projection, so a retry sees the usage estimate
+      // without the crossing. Reuse the reminder recorded for the same request prefix.
+      if (pending) {
+        pressureNote = pending.note;
+        requestPressureLevel = pending.level;
+      } else if (typeof usage?.percent === "number") {
+        const level = usage.percent >= 70 ? 70 : usage.percent >= 50 ? 50 : 0;
+        requestPressureLevel = level;
+        if (level > modelPressureLevel) {
+          pressureNote = level === 70
+            ? "Context usage reached 70%. Review the history once; keep what the task needs."
+            : "Context usage reached 50%. Trim obsolete history if useful.";
+          pendingPressure = { anchor, level, note: pressureNote };
+        }
+      }
+    } else {
+      pendingPressure = undefined;
+    }
+    if (!targeted && last && (newReceipts.length || pressureNote || (!resume && showMeter))) {
       const key = `${statusScope}:${statusAnchor(last)}`;
       // Freeze each status within its transcript scope to preserve the request prefix on that branch.
       if (!statusByAnchor.has(key)) {
         let shortcut: string | undefined;
-        if (last.role === "toolResult" && rangeView && !hasOpenProposal && (intervalReview || fullReview || modelHint)) {
+        if (last.role === "toolResult" && rangeView && !hasOpenProposal && (intervalReview || fullReview)) {
           const branch = ctx.sessionManager.getBranch();
           const rowNumber = (result: typeof last) => {
             if (estimateTokens(result) < MIN_SHORTCUT_TOKENS) return 0;
@@ -296,9 +330,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
             const priorNumber = prior && rowNumber(prior);
             const previous = priorNumber ? ` Previous tool result: #${priorNumber} (use that number twice with the same view).` : "";
             const target = `Latest tool result: #${number}.`;
-            const help = modelHint
-              ? " If useful for future requests, append retained facts in place of SUMMARY alongside ongoing work, without rereading the transcript. Preserve exact evidence when needed. Skip the edit if the task is complete."
-              : " If the log is obsolete, use this range without rereading the transcript. Replace SUMMARY with retained facts.";
+            const help = " If the log is obsolete, use this range without rereading the transcript. Replace SUMMARY with retained facts.";
             shortcut = `${target}${previous}${help} ${destination}`;
           }
         }
@@ -307,7 +339,15 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
           const reason = receipt.reason?.replace(/\s+/g, " ").trim().slice(0, 160);
           return [`Freehand edit ${receipt.status}.`, reason].filter(Boolean).join(" ");
         });
-        const note = [modelHint && !newReceipts.length && !shortcut ? undefined : status, ...feedback, shortcut].filter(Boolean).join("\n");
+        if (pressureNote) {
+          pressureNote = [pressureNote, ...feedback, shortcut].filter(Boolean).join("\n");
+          if (feedback.length && pendingPressure?.anchor === key) {
+            pendingPressure = { ...pendingPressure, note: pressureNote };
+          }
+        }
+        const note = scheduled
+          ? [status, ...feedback, shortcut].filter(Boolean).join("\n")
+          : [status, ...(pressureNote ? [] : feedback)].filter(Boolean).join("\n");
         if (note) statusByAnchor.set(key, `<freehand-state>\n${note}\n</freehand-state>`);
       }
     }
@@ -319,12 +359,17 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       if (targeted && (message.role === "user" || message.role === "toolResult")) statusOwners.set(footer, message);
       return [message, footer];
     });
+    // Only the crossing request should carry the pressure reminder.
+    if (pressureNote && last) withStatus.push({
+      role: "user", content: `<freehand-state>\n${pressureNote}\n</freehand-state>`, timestamp: last.timestamp,
+    });
     const messages = [system, ...withStatus];
     if (!targeted) return { messages };
 
     // Capture the normal input at Freehand’s hook. Pi can still run later
     // context and provider payload handlers before sending the request.
     const input = convertToLlm(messages);
+    if (retryReview && inputTokens(input) < target) return { messages };
     const { targets, manifest } = editableRows(rows, hostSnapshot(ctx), input);
     targetReview = { epoch: sessionEpoch, target, input, targets, statusOwners };
     const reviewInstructions = [
@@ -360,6 +405,18 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       return { continue: false };
     }
     if (!active(ctx) || review.epoch !== sessionEpoch || ctx.signal?.aborted) return stop("The review was interrupted.");
+    if (event.message.role === "assistant" && (isContextOverflow(event.message, ctx.model?.contextWindow) ||
+        (ctx.model && isRecoverableLength(event.message, ctx.model.maxTokens)))) {
+      // Pi owns the retry. Its compacted projection must still meet the configured target.
+      retryReviewTarget = review.target;
+      if (event.message.stopReason === "stop") {
+        // Pi compacts a completed response without retrying it.
+        ctx.ui.notify("The review exceeded the context window. Retry the unfinished task after compaction to check the target.", "warning");
+      }
+      overflow = true;
+      return;
+    }
+    if (event.outcome !== "completed") return stop("The model request failed or was interrupted.");
     if (event.message.role !== "assistant" || event.message.stopReason !== "stop" || event.toolResults.length) {
       return stop("The model did not finish a text-only Freehand proposal.");
     }
@@ -419,29 +476,44 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     ? { block: true, terminate: true, reason: "Freehand target review accepts a text proposal only." }
     : undefined);
 
+  pi.on("turn_end", (event, ctx) => {
+    if (!active(ctx) || event.message.role !== "assistant") return;
+    // Keep a request's reminder pending across retries; settle only a completed response.
+    if (event.outcome !== "completed") {
+      requestPressureLevel = undefined;
+      return;
+    }
+    if (requestPressureLevel !== undefined) modelPressureLevel = requestPressureLevel;
+    requestPressureLevel = undefined;
+    pendingPressure = undefined;
+  });
+
   pi.on("turn_end", async (event, ctx) => {
     const review = targetReview;
     targetReview = undefined;
-    const enabled = active(ctx);
-    if (!enabled && !review) return;
-    if (enabled && event.message.role === "assistant" && event.message.stopReason === "error" && isContextOverflow(event.message)) {
-      if (recoveryApplied) adapters.memory.rejectOverflowedRecovery(hostSnapshot(ctx));
-      if (!overflow || recoveryApplied) reportOverflow(ctx);
-      return;
-    }
-    if (review && event.outcome === "completed") return finishTarget(event, ctx, review);
-    if (review) {
-      stopTarget(ctx, review.target, "The model request failed or was interrupted.");
-      return;
+    if (event.outcome === "completed") retryReviewTarget = undefined;
+    if (review) return finishTarget(event, ctx, review);
+    if (!active(ctx)) return;
+    if (event.message.role === "assistant") {
+      overflow = (event.message.stopReason === "error" || event.message.stopReason === "length") &&
+        isContextOverflow(event.message, ctx.model?.contextWindow);
+      if (overflow) {
+        if (recoveryApplied) adapters.memory.rejectOverflowedRecovery(hostSnapshot(ctx));
+        return;
+      }
     }
     if (event.outcome !== "completed") return;
     overflow = false;
     if (event.entries.some(entry => entry.type === "compaction")) {
       sessionEpoch++;
       reset = true;
+      completedToolRounds = 0;
       return;
     }
-    if (event.toolResults.length && (policy?.cadence === "perToolTurn" || policy?.cadence === "either")) completedToolTurns++;
+    if (event.toolResults.length) {
+      completedToolRounds++;
+      if (policy?.perToolRun) completedToolTurns++;
+    }
     if (reset || !published || event.entries.some(entry => entry.type === "context_edit")) return;
     const snapshot = hostSnapshot(ctx, event.context, event.entries);
     const proposal = adapters.memory.collect(snapshot);
@@ -454,7 +526,9 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
   });
 
   pi.on("agent_settled", (_event, ctx) => {
-    if (published && active(ctx)) rebuild(ctx);
+    if (!published || !active(ctx)) return;
+    if (overflow) reportOverflow(ctx);
+    else rebuild(ctx);
   });
 
   function requestTidy(ctx: ExtensionContext, instructions?: string) {
@@ -479,15 +553,24 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
 
   pi.on("session_before_compact", (event, ctx) => {
     if (!active(ctx)) return;
-    if (event.reason === "overflow") {
-      if (!overflow) reportOverflow(ctx);
-    } else if (event.reason === "manual") {
+    if (event.reason === "overflow") return;
+    if (event.reason === "threshold") {
+      const usage = ctx.getContextUsage();
+      const window = usage?.contextWindow ?? ctx.model?.contextWindow;
+      if (window && (usage?.tokens ?? event.preparation.tokensBefore) >= window) return;
+    }
+    if (event.reason === "manual") {
       manualTidy = { epoch: sessionEpoch, instructions: event.customInstructions };
     }
     return { cancel: true };
   });
   // Pi prepares manual compaction before the event. Short histories need /freehand-tidy.
   pi.on("session_compact_failed", (event, ctx) => {
+    if (event.reason === "overflow" && !event.aborted && active(ctx)) {
+      // Pi also retries truncated responses that the provider did not label as overflow.
+      overflow = true;
+      return;
+    }
     if (event.reason !== "manual" || !manualTidy) return;
     const request = manualTidy;
     manualTidy = undefined;

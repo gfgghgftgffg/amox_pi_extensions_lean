@@ -5,13 +5,14 @@ import { dirname, join } from "node:path";
 
 export const FREEHAND_MODES = ["on", "ask", "off"] as const;
 export type FreehandMode = (typeof FREEHAND_MODES)[number];
-export const FREEHAND_CADENCES = ["model", "perToolTurn", "threshold", "either"] as const;
-export type FreehandCadence = typeof FREEHAND_CADENCES[number];
+const FREEHAND_CADENCES = ["model", "perToolTurn", "threshold", "either"] as const;
+type FreehandCadence = typeof FREEHAND_CADENCES[number];
 
 export interface FreehandRule {
   match: string;
   mode: FreehandMode;
-  cadence?: FreehandCadence;
+  threshold?: boolean;
+  perToolRun?: boolean;
   toolTurnInterval?: number;
   thresholdTokens?: number;
   targetTokens?: number;
@@ -19,7 +20,8 @@ export interface FreehandRule {
 
 export interface FreehandConfig {
   defaultMode: FreehandMode;
-  cadence: FreehandCadence;
+  threshold: boolean;
+  perToolRun: boolean;
   toolTurnInterval: number;
   thresholdTokens: number;
   targetTokens?: number;
@@ -38,7 +40,8 @@ export interface FreehandEffectiveConfig {
   mode: FreehandMode;
   reason: string;
   source: "excluded" | "temporary" | "exact" | "glob" | "default";
-  cadence: FreehandCadence;
+  threshold: boolean;
+  perToolRun: boolean;
   toolTurnInterval: number;
   thresholdTokens: number;
   targetTokens?: number;
@@ -49,7 +52,7 @@ export function freehandConfigPath(agentDir = process.env.PI_CODING_AGENT_DIR ||
 }
 
 export function defaultFreehandConfig(): FreehandConfig {
-  return { defaultMode: "off", cadence: "model", toolTurnInterval: 1, thresholdTokens: 12_000, showPill: true, rules: [], exclude: [] };
+  return { defaultMode: "on", threshold: false, perToolRun: false, toolTurnInterval: 1, thresholdTokens: 650_000, showPill: true, rules: [], exclude: [] };
 }
 
 function record(value: unknown, name: string): Record<string, unknown> {
@@ -66,6 +69,25 @@ function cadence(value: unknown, name: string): FreehandCadence {
   const match = FREEHAND_CADENCES.find(candidate => candidate === value);
   if (match) return match;
   throw new Error(`${name} must be model, perToolTurn, threshold or either`);
+}
+
+function cadenceSwitches(value: unknown, name: string): { threshold: boolean; perToolRun: boolean } {
+  const selected = cadence(value, name);
+  return {
+    threshold: selected === "threshold" || selected === "either",
+    perToolRun: selected === "perToolTurn" || selected === "either",
+  };
+}
+
+function booleanValue(value: unknown, name: string): boolean {
+  if (typeof value === "boolean") return value;
+  throw new Error(`${name} must be a boolean`);
+}
+
+function expressesBooleanSwitches(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  return item.threshold !== undefined || item.perToolRun !== undefined;
 }
 
 function positiveInteger(value: unknown, name: string): number {
@@ -87,21 +109,33 @@ function validateTarget(target: number | undefined, threshold: number, targetNam
 export function parseFreehandConfig(value: unknown): FreehandConfig {
   const config = record(value, "Freehand config");
   const defaults = defaultFreehandConfig();
-  const { defaultMode, cadence: when, toolTurnInterval, thresholdTokens, targetTokens, showPill, rules, exclude } = config;
+  const { defaultMode, cadence: legacyCadence, toolTurnInterval, thresholdTokens, targetTokens, showPill, rules, exclude } = config;
   if (rules !== undefined && !Array.isArray(rules)) throw new Error("rules must be an array");
   if (exclude !== undefined && !Array.isArray(exclude)) throw new Error("exclude must be an array");
   if (showPill !== undefined && typeof showPill !== "boolean") throw new Error("showPill must be a boolean");
+  const rawRules = rules ?? [];
+  const usesBooleanSwitches = config.threshold !== undefined || config.perToolRun !== undefined || rawRules.some(expressesBooleanSwitches);
   const threshold = thresholdTokens === undefined ? defaults.thresholdTokens : positiveInteger(thresholdTokens, "thresholdTokens");
   const target = targetTokens === undefined ? undefined : positiveInteger(targetTokens, "targetTokens");
   validateTarget(target, threshold, "targetTokens", "thresholdTokens");
+  let legacyThreshold = defaults.threshold;
+  let legacyPerToolRun = defaults.perToolRun;
+  if (legacyCadence !== undefined) {
+    const switches = cadenceSwitches(legacyCadence, "cadence");
+    legacyThreshold = switches.threshold;
+    legacyPerToolRun = switches.perToolRun;
+  } else if (!usesBooleanSwitches && toolTurnInterval !== undefined) {
+    legacyPerToolRun = true;
+  }
   return {
     defaultMode: defaultMode === undefined ? defaults.defaultMode : mode(defaultMode, "defaultMode"),
-    cadence: when === undefined ? (toolTurnInterval === undefined ? defaults.cadence : "perToolTurn") : cadence(when, "cadence"),
+    threshold: config.threshold === undefined ? legacyThreshold : booleanValue(config.threshold, "threshold"),
+    perToolRun: config.perToolRun === undefined ? legacyPerToolRun : booleanValue(config.perToolRun, "perToolRun"),
     toolTurnInterval: toolTurnInterval === undefined ? defaults.toolTurnInterval : positiveInteger(toolTurnInterval, "toolTurnInterval"),
     thresholdTokens: threshold,
     ...(target === undefined ? {} : { targetTokens: target }),
     showPill: showPill ?? defaults.showPill,
-    rules: (rules ?? []).map((value, index) => {
+    rules: rawRules.map((value, index) => {
       const name = `rules[${index}]`;
       const rule = record(value, name);
       const match = pattern(rule.match, `${name}.match`);
@@ -110,11 +144,22 @@ export function parseFreehandConfig(value: unknown): FreehandConfig {
       validateTarget(ruleTarget ?? target, ruleThreshold ?? threshold,
         `${name}.targetTokens${ruleTarget === undefined ? " (inherited)" : ""}`,
         `${name}.thresholdTokens${ruleThreshold === undefined ? " (inherited)" : ""}`);
+      let legacyRuleThreshold: boolean | undefined;
+      let legacyRulePerToolRun: boolean | undefined;
+      if (rule.cadence !== undefined) {
+        const switches = cadenceSwitches(rule.cadence, `${name}.cadence`);
+        legacyRuleThreshold = switches.threshold;
+        legacyRulePerToolRun = switches.perToolRun;
+      } else if (!usesBooleanSwitches && legacyCadence === undefined && rule.toolTurnInterval !== undefined) {
+        legacyRulePerToolRun = true;
+      }
+      const ruleThresholdSwitch = (rule.threshold === undefined ? undefined : booleanValue(rule.threshold, `${name}.threshold`)) ?? legacyRuleThreshold;
+      const rulePerToolRunSwitch = (rule.perToolRun === undefined ? undefined : booleanValue(rule.perToolRun, `${name}.perToolRun`)) ?? legacyRulePerToolRun;
       return {
         match,
         mode: mode(rule.mode, `${name}.mode`),
-        ...(rule.cadence !== undefined ? { cadence: cadence(rule.cadence, `${name}.cadence`) }
-          : when === undefined && rule.toolTurnInterval !== undefined ? { cadence: "perToolTurn" as const } : {}),
+        ...(ruleThresholdSwitch === undefined ? {} : { threshold: ruleThresholdSwitch }),
+        ...(rulePerToolRunSwitch === undefined ? {} : { perToolRun: rulePerToolRunSwitch }),
         ...(rule.toolTurnInterval === undefined ? {} : { toolTurnInterval: positiveInteger(rule.toolTurnInterval, `${name}.toolTurnInterval`) }),
         ...(ruleThreshold === undefined ? {} : { thresholdTokens: ruleThreshold }),
         ...(ruleTarget === undefined ? {} : { targetTokens: ruleTarget }),
@@ -186,7 +231,7 @@ export function resolveFreehandConfig(
   modelKey: string | undefined,
   temporaryMode?: FreehandMode,
 ): FreehandEffectiveConfig {
-  const base = { modelKey, cadence: config.cadence, toolTurnInterval: config.toolTurnInterval, thresholdTokens: config.thresholdTokens, targetTokens: config.targetTokens };
+  const base = { modelKey, threshold: config.threshold, perToolRun: config.perToolRun, toolTurnInterval: config.toolTurnInterval, thresholdTokens: config.thresholdTokens, targetTokens: config.targetTokens };
   if (modelKey) {
     const exclusion = config.exclude.find((match) => matchesFreehandModel(match, modelKey));
     if (exclusion) return { ...base, mode: "off", source: "excluded", reason: `Excluded by ${exclusion}` };
@@ -195,7 +240,8 @@ export function resolveFreehandConfig(
     const rule = exact ?? config.rules.find((rule) => matchesFreehandModel(rule.match, modelKey));
     const schedule = {
       ...base,
-      cadence: rule?.cadence ?? base.cadence,
+      threshold: rule?.threshold ?? base.threshold,
+      perToolRun: rule?.perToolRun ?? base.perToolRun,
       toolTurnInterval: rule?.toolTurnInterval ?? base.toolTurnInterval,
       thresholdTokens: rule?.thresholdTokens ?? base.thresholdTokens,
       targetTokens: rule?.targetTokens ?? base.targetTokens,

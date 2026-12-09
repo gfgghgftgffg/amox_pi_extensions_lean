@@ -237,8 +237,9 @@ export function makeDrafts(
   const current = projected.flatMap<[string, Message | undefined]>(({ sourceEntry, messages }) =>
     messages.length ? messages.map((message) => [sourceEntry.id, message]) : [[sourceEntry.id, undefined]],
   );
-  const baseline = pairDefects(current);
   const candidate = pairDefects(current.map(([id, message]) => [id, updates.has(id) ? updates.get(id) : message]));
+  if (candidate.size === 0) return drafts;
+  const baseline = pairDefects(current);
   for (const defect of candidate) {
     if (!baseline.has(defect)) throw new Error(`Tool call/result mismatch: ${defect}`);
   }

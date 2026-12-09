@@ -205,6 +205,8 @@ test("config defaults to on with both reminders off, saves booleans and round-tr
   assert.deepEqual(defaults, defaultFreehandConfig());
   assert.deepEqual(parseFreehandConfig({}), defaults);
   assert.equal(defaults.defaultMode, "on");
+  assert.equal(defaults.manageCompaction, true);
+  assert.throws(() => parseFreehandConfig({ manageCompaction: "false" }), /manageCompaction must be a boolean/);
   assert.equal(resolveFreehandConfig(defaults, "provider/model").mode, "on");
   assert.equal(defaults.threshold, false);
   assert.equal(defaults.thresholdTokens, 650_000);
@@ -216,7 +218,7 @@ test("config defaults to on with both reminders off, saves booleans and round-tr
   const combined = parseFreehandConfig({ threshold: true, perToolRun: true, toolTurnInterval: 3, rules: [{ match: "provider/*", mode: "on", toolTurnInterval: 5 }] });
   assert.equal(resolveFreehandConfig(combined, "provider/test").toolTurnInterval, 5);
   assert.throws(() => parseFreehandConfig({ toolTurnInterval: 0 }), /positive integer/);
-  const saved = { ...config, showPill: false, targetTokens: 2000 };
+  const saved = { ...config, manageCompaction: false, showPill: false, targetTokens: 2000 };
   saveFreehandConfig(saved, path);
   assert.deepEqual(loadFreehandConfig(path), saved);
   assert.deepEqual(readdirSync(root), ["freehand.json"]);

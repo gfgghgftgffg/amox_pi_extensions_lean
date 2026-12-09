@@ -71,6 +71,10 @@ For example, to prompt at 80,000 tokens, put the following in `~/.pi/agent/freeh
 
 ## How edits reach Pi
 
+By default Freehand handles Pi’s routine threshold compaction and manual `/compact`. To use Pi’s summarizer or another compaction extension, set `"manageCompaction": false` in `freehand.json`, or turn off `Manage Pi compaction` in the `/freehand` defaults menu. Pi and its other extensions then handle compaction. The model can still edit history, and `/freehand-tidy` still requests a review.
+
+During an active Autoresearch loop, Freehand yields both context editing and compaction. Pausing the loop restores the current Freehand configuration.
+
 The model normally submits edits through a branch-specific transcript using the shell or Pi’s `read` and `edit` tools. To use the optional structured editor, start Pi with `pi --tools bash,freehand_edit`. It lets the model inspect row metadata by role and submit edits against a specific revision. Freehand protects the latest user request. When the window fills or the provider reports overflow, Pi can use its built-in compaction if enabled.
 
 For package checks, see [MAINTENANCE.md](MAINTENANCE.md).

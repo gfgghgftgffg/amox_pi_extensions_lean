@@ -17,19 +17,23 @@ function workDir(cwd: string): string {
   return canonical(cwd);
 }
 
-/** Autoresearch 2.2 does not expose its runtime via Pi. Its on and paused
- * phases expose the same tools. The latest activation for the resolved workdir
- * distinguishes paused from on, including before a system prompt exists. */
+/** Autoresearch does not expose its runtime via Pi. Its on and paused phases
+ * expose the same tools, so the latest activation for the resolved workdir
+ * distinguishes paused from on, including before a system prompt exists.
+ * 2.2 uses experiment_init/experiment_run and records paused; 2.3+ exposes
+ * experiment_set/experiment while paused as well and records both active and
+ * paused. A playbook alone no longer activates 2.3+. */
 export function autoresearchOwnsLoop(pi: ExtensionAPI, ctx: ExtensionContext, lastPromptWasActive?: boolean): boolean {
   const tools = pi.getActiveTools();
-  if (!tools.includes("experiment_init") || !tools.includes("experiment_run")) return false;
+  const modern = tools.includes("experiment_set") && tools.includes("experiment");
+  if (!modern && (!tools.includes("experiment_init") || !tools.includes("experiment_run"))) return false;
   const dir = workDir(ctx.cwd);
   for (const entry of ctx.sessionManager.getBranch().slice().reverse()) {
     if (entry.type !== "custom" || entry.customType !== "pi-autoresearch.activation") continue;
-    const data = entry.data as { workDir?: unknown; paused?: unknown } | undefined;
+    const data = entry.data as { workDir?: unknown; active?: unknown; paused?: unknown } | undefined;
     if (typeof data?.workDir !== "string" || canonical(data.workDir) !== dir) continue;
-    return data.paused !== true;
+    return modern ? data.active === true : data.paused !== true;
   }
-  // A playbook can turn the loop on at restore without writing an activation.
+  // A 2.2 playbook can restore the loop without writing an activation.
   return lastPromptWasActive ?? true;
 }

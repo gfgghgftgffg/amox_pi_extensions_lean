@@ -71,6 +71,10 @@ node scripts/install-extension.mjs amox-pi-freehand
 
 ## 与 Pi 配合使用
 
+默认由 Freehand 接管 Pi 的常规阈值压缩和手动 `/compact`。如果使用其他摘要插件，或希望保留 Pi 自带的压缩，请在 `freehand.json` 中设置 `"manageCompaction": false`，或在 `/freehand` 的默认设置里关闭 `Manage Pi compaction`。此时 `/compact` 和阈值压缩由 Pi 或其他插件处理，模型仍可主动编辑历史，也可通过 `/freehand-tidy` 请求整理。
+
+Autoresearch 实验循环运行时，Freehand 会自动让出上下文编辑和压缩，暂停后按当前 Freehand 配置恢复。
+
 默认情况下，模型使用 shell 或 Pi 的 `read` 和 `edit` 工具，通过当前分支的转录文件提交编辑。也可以用 `pi --tools bash,freehand_edit` 启动 Pi，使用结构化工具按消息角色查看条目元数据，再针对指定版本提交修改。Freehand 会保护你最近发出的请求。窗口用满或模型服务报告超窗时，如果 Pi 已开启内置压缩，就可以继续使用它恢复会话。
 
 包的检查方法见 [MAINTENANCE.md](MAINTENANCE.md)。

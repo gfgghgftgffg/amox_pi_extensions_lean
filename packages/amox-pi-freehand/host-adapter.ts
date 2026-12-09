@@ -12,6 +12,7 @@ import type { MemoryProposal, MemoryReceipt, MemoryRow } from "./memory.ts";
 export interface HostPolicy {
   modelKey?: string;
   mode: "off" | "on" | "ask";
+  manageCompaction?: boolean;
   threshold: boolean;
   perToolRun: boolean;
   toolTurnInterval: number;

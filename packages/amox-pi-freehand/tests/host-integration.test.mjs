@@ -57,6 +57,7 @@ function withSession(title, fn, options = {}) {
         additionalExtensionPaths: [extension, ...(options.autoresearch ? [options.autoresearch] : [])],
         extensionFactories: [(api) => {
           pi = api;
+          if (options.compactor) api.on("session_before_compact", options.compactor);
           api.on("before_agent_start", event => {
             event.systemPromptOptions.sections.other = "Extension section marker";
             event.systemPromptOptions.promptGuidelines.push("Extension rule marker");
@@ -101,6 +102,7 @@ function withSession(title, fn, options = {}) {
         select: async (title, items) => reviewChoice(title, items),
         editor: async (_title, text) => text,
         setStatus: () => {},
+        setWidget: () => {},
       };
       async function openSession(sessionManager, reason = "startup") {
         await resourceLoader.reload();
@@ -199,13 +201,16 @@ withSession("preserves prompt, tools and context filters and applies a native ed
   assert.equal(metadata.data.ids.length, 2);
 });
 
-withSession("the default prompt is minimal and preserves tools, project, skills and contributed guidance", async ({ session, requests }) => {
+withSession("Freehand extends the stock Pi prompt with its editing protocol", async ({ session, requests }) => {
   await session.prompt("Normal task");
   const messages = requests[0].messages;
   const prompt = ai.getCurrentSystemPrompt(messages);
-  assert.match(prompt, /^You are a coding agent running in Pi\./);
-  assert.doesNotMatch(prompt, /Pi documentation \(read only|Additional tools may be available/);
-  for (const text of ["Local project guide marker", "Skill catalog marker", "Extension section marker", "Extension rule marker", "manage your context is up to you", "context usage and elapsed time", '"replaces":[4,6]']) {
+  assert.match(prompt, /^You are a coding assistant running inside pi/);
+  assert.match(prompt, /<tools>[\s\S]*?- bash:/);
+  assert.match(prompt, /<rules>[\s\S]*?Extension rule marker/);
+  assert.match(prompt, /<docs>\nPi documentation/);
+  assert.equal(prompt.split("Extension rule marker").length - 1, 1);
+  for (const text of ["Local project guide marker", "Skill catalog marker", "Extension section marker", "You decide when to edit your context", "context usage and elapsed time", '"replaces":[4,6]']) {
     assert.ok(prompt.includes(text), text);
   }
   const tools = ai.getCurrentTools(messages).map(tool => tool.name);
@@ -868,6 +873,62 @@ for (const [name, options] of [["disabled", { config: { defaultMode: "off" } }],
   }, options);
 }
 
+withSession("invalid initial config disables Freehand until a corrected reload", async ({ session, requests, notices, isolated }) => {
+  const path = join(isolated.agentDir, "freehand.json");
+  assert.ok(notices.some(message => message.includes(path) && message.includes("manageCompaction must be a boolean") && message.includes("Freehand is disabled")));
+  await session.prompt("/freehand on");
+  await session.prompt("One call");
+  assert.doesNotMatch(ai.getCurrentSystemPrompt(requests.at(-1).messages), /<freehand>/);
+  assert.ok(!existsSync(join(isolated.agentDir, "freehand-memory")));
+
+  writeFileSync(path, JSON.stringify({ defaultMode: "on" }));
+  await session.reload();
+  await session.prompt("After repair");
+  assert.ok(transcriptPath(requests.at(-1)));
+}, { mode: "tui", config: { defaultMode: "off", manageCompaction: "false" } });
+
+withSession("invalid reloads preserve the last valid model rule and compaction setting", async ({ session, requests, notices, isolated }) => {
+  const path = join(isolated.agentDir, "freehand.json");
+  writeFileSync(path, "{");
+  for (let i = 0; i < 2; i++) {
+    await session.reload();
+    assert.ok(notices.at(-1).includes(path) && notices.at(-1).includes("Using the last valid configuration"));
+    await session.prompt("/freehand status");
+    assert.match(notices.at(-1), /Matched exact rule[^\n]+\nManage Pi compaction: off/);
+    await session.prompt("Continue");
+    assert.ok(transcriptPath(requests.at(-1)));
+  }
+  assert.equal(readFileSync(path, "utf8"), "{");
+}, { mode: "tui", config: { defaultMode: "off", manageCompaction: false, rules: [{ match: `openai/${primary}`, mode: "on" }] } });
+
+const externalCompactor = ({ reason, preparation: { firstKeptEntryId, tokensBefore } }) => ({
+  compaction: { summary: `External summary (${reason})`, firstKeptEntryId, tokensBefore },
+});
+
+withSession("delegated manual compaction uses the other summarizer and leaves model edits enabled", async ({ session, requests, script }) => {
+  script((_request, n) => ({ text: n === 1 ? "Earlier evidence ".repeat(80) : "Done" }));
+  await session.prompt("First span " + "context ".repeat(80));
+  await session.prompt("Next span " + "context ".repeat(80));
+  const before = requests.length;
+  const result = await session.compact("Keep current decisions");
+  await session.waitForIdle();
+  assert.equal(result.summary, "External summary (manual)");
+  assert.equal(requests.length, before);
+  script(() => ({ text: retained }));
+  await session.prompt("Record fresh evidence");
+  script((request, n) => n === before + 2 ? { calls: [writeProposal(request)] } : { text: "Done" });
+  await session.prompt("Continue the task");
+  assert.match(JSON.stringify(requests.at(-1).messages), /Freehand edit applied/);
+}, { config: { manageCompaction: false }, compactor: externalCompactor });
+
+withSession("delegated threshold compaction uses the other summarizer below a full window", async ({ session, script }) => {
+  script((_request, n) => n === 2 ? { calls: [bash("threshold-result", "printf evidence")] } : { text: "Done" });
+  await session.prompt("First span " + "context ".repeat(90));
+  await session.prompt("Second span " + "context ".repeat(90));
+  await session.waitForIdle();
+  assert.ok(session.sessionManager.getBranch().some(e => e.type === "compaction" && e.summary === "External summary (threshold)"));
+}, { config: { manageCompaction: false }, compactor: externalCompactor, reserveTokens: 128_000 });
+
 withSession("active Freehand cancels Pi threshold compaction between tool turns", async ({ session, requests, script }) => {
   const reasons = [];
   session.subscribe(event => { if (event.type === "compaction_start") reasons.push(event.reason); });
@@ -997,18 +1058,52 @@ withSession("explicit tidy and a prepared manual compaction use the selected tas
   assert.equal(requests.at(-1).model.id, primary);
 });
 
+test("Autoresearch ownership recognizes 2.3+ tools while distinguishing active from paused", async () => {
+  const { createJiti } = await import("jiti");
+  const { autoresearchOwnsLoop } = await createJiti(import.meta.url).import("../host-autoresearch.ts");
+  const cwd = "/tmp/autoresearch-ownership";
+  const activation = data => ({ type: "custom", customType: "pi-autoresearch.activation", data: { workDir: cwd, ...data } });
+  const owns = (tools, entries, lastPromptWasActive) => autoresearchOwnsLoop(
+    { getActiveTools: () => tools },
+    { cwd, sessionManager: { getBranch: () => entries } },
+    lastPromptWasActive,
+  );
+  const modern = ["read", "experiment_set", "experiment"];
+  assert.equal(owns(modern, [activation({ active: true, paused: false })]), true);
+  assert.equal(owns(modern, [activation({ active: true, paused: false }), activation({ active: false, paused: true })]), false);
+  const legacy = ["read", "experiment_init", "experiment_run"];
+  assert.equal(owns(legacy, [activation({ active: true, paused: false })]), true);
+  assert.equal(owns(legacy, [activation({ active: false, paused: true })]), false);
+  assert.equal(owns(legacy, [activation({ active: false })]), true, "2.2 entries without paused keep their prior on behavior");
+});
+
 if (process.env.PI_FREEHAND_AUTORESEARCH) {
   withSession("installed Autoresearch owns active compaction and Freehand resumes on pause", async ({ session, requests }) => {
+    const lastActivation = () => session.sessionManager.getBranch().findLast(entry => entry.type === "custom" && entry.customType === "pi-autoresearch.activation")?.data;
+    // A legacy playbook may start active without a recorded activation.
+    await session.prompt("/autoresearch pause");
+    await session.prompt("/autoresearch on");
+    await session.waitForIdle();
+    assert.equal(lastActivation()?.active, true);
     await session.prompt("Seed one interactive experiment task " + "context ".repeat(100));
-    assert.ok(requests.length >= 1);
-    assert.equal(transcriptPath(requests[0]), undefined);
-    assert.match(ai.getCurrentSystemPrompt(requests[0].messages), /Autoresearch Mode \(ACTIVE\)/);
+    const active = requests.at(-1);
+    assert.equal(transcriptPath(active), undefined);
+    assert.match(ai.getCurrentSystemPrompt(active.messages), /Autoresearch Mode \(ACTIVE\)/);
     await session.prompt("Another span " + "context ".repeat(100));
+    assert.equal(transcriptPath(requests.at(-1)), undefined);
     const count = requests.length;
     const compacted = await session.compact("Autoresearch owns compaction");
     assert.match(compacted.summary, /autoresearch/i);
     assert.equal(requests.length, count);
+    await session.prompt("Record a new span " + "context ".repeat(100));
+    await session.prompt("/autoresearch pause");
+    assert.equal(lastActivation()?.paused, true);
+    await assert.rejects(session.compact("Keep post-pause evidence"), /Compaction cancelled/);
+    await session.waitForIdle();
     await session.prompt("A task while Autoresearch is paused");
-    assert.ok(transcriptPath(requests.at(-1)), JSON.stringify({ tools: session.getActiveToolNames(), entries: session.sessionManager.getEntries().filter(entry => entry.type === "custom") }, null, 2) + "\n" + ai.getCurrentSystemPrompt(requests.at(-1).messages));
+    const resumed = requests.at(-1);
+    assert.ok(transcriptPath(resumed), JSON.stringify({ tools: session.getActiveToolNames(), entries: session.sessionManager.getEntries().filter(entry => entry.type === "custom") }, null, 2) + "\n" + ai.getCurrentSystemPrompt(resumed.messages));
+    assert.match(ai.getCurrentSystemPrompt(resumed.messages), /<freehand>/);
+    assert.doesNotMatch(ai.getCurrentSystemPrompt(resumed.messages), /Autoresearch Mode \(ACTIVE\)/);
   }, { autoresearch: process.env.PI_FREEHAND_AUTORESEARCH });
 }

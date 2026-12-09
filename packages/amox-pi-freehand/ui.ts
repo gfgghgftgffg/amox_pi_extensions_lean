@@ -73,6 +73,7 @@ function detailLines(ctx: ExtensionContext, state: FreehandUIState): string[] {
   const sessionPath = ctx.sessionManager.getSessionFile();
   return [
     ...heading(state).split("\n"),
+    `Manage Pi compaction: ${state.effective.manageCompaction ? "on" : "off"}`,
     `Threshold review: ${threshold ? `on at ${thresholdTokens.toLocaleString()} context tokens` : "off"}`,
     ...(threshold && targetTokens !== undefined ? [`Target: below ${targetTokens.toLocaleString()} estimated input tokens`] : []),
     `Per-tool-run reminder: ${perToolRun ? `every ${toolTurnInterval} completed tool round${toolTurnInterval === 1 ? "" : "s"}` : "off"}`,
@@ -175,6 +176,7 @@ export function createFreehandUI(host: FreehandUIHost) {
   async function settings(ctx: ExtensionContext): Promise<void> {
     const { config } = host.getState(ctx);
     const defaultMode = `Default mode · ${config.defaultMode}`;
+    const manageCompaction = `Manage Pi compaction · ${config.manageCompaction ? "on" : "off"}`;
     const threshold = `Threshold review · ${config.threshold ? "on" : "off"}`;
     const perToolRun = `Per-tool-run reminder · ${config.perToolRun ? "on" : "off"}`;
     const thresholdTokens = `Threshold · ${config.thresholdTokens.toLocaleString()} context tokens`;
@@ -183,6 +185,7 @@ export function createFreehandUI(host: FreehandUIHost) {
     const showPill = `Show FH pill · ${config.showPill ? "yes" : "no"}`;
     const selected = await ctx.ui.select("Freehand defaults", [
       defaultMode,
+      manageCompaction,
       threshold,
       perToolRun,
       ...(config.threshold ? [thresholdTokens, target] : []),
@@ -194,6 +197,8 @@ export function createFreehandUI(host: FreehandUIHost) {
       const mode = await pickMode(ctx, "Default mode");
       if (!mode) return;
       patch = { defaultMode: mode };
+    } else if (selected === manageCompaction) {
+      patch = { manageCompaction: !config.manageCompaction };
     } else if (selected === threshold) {
       patch = { threshold: !config.threshold };
     } else if (selected === perToolRun) {

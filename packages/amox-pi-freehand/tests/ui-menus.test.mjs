@@ -79,6 +79,9 @@ test("native fallback exposes model controls, editable lists, review and details
   for (const detail of ["Context: 23 / 100 tokens", "35 ms", "/path/memory", "/path/freehand.json", "/path/session.jsonl"]) {
     assert.ok(f.notices.at(-1)[0].includes(detail), `Missing detail: ${detail}`);
   }
+  f.choices.push("Defaults and pill visibility", "Manage Pi compaction · on");
+  await f.ui.command("", f.ctx);
+  assert.equal(f.host.getState().effective.manageCompaction, false);
   f.choices.push("Defaults and pill visibility", "Show FH pill · yes");
   await f.ui.command("", f.ctx);
   assert.deepEqual(f.statuses.at(-1), [FREEHAND_STATUS_KEY, undefined]);

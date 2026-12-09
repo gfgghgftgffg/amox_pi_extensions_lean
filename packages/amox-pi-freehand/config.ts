@@ -20,6 +20,7 @@ export interface FreehandRule {
 
 export interface FreehandConfig {
   defaultMode: FreehandMode;
+  manageCompaction: boolean;
   threshold: boolean;
   perToolRun: boolean;
   toolTurnInterval: number;
@@ -40,6 +41,7 @@ export interface FreehandEffectiveConfig {
   mode: FreehandMode;
   reason: string;
   source: "excluded" | "temporary" | "exact" | "glob" | "default";
+  manageCompaction: boolean;
   threshold: boolean;
   perToolRun: boolean;
   toolTurnInterval: number;
@@ -52,7 +54,7 @@ export function freehandConfigPath(agentDir = process.env.PI_CODING_AGENT_DIR ||
 }
 
 export function defaultFreehandConfig(): FreehandConfig {
-  return { defaultMode: "on", threshold: false, perToolRun: false, toolTurnInterval: 1, thresholdTokens: 650_000, showPill: true, rules: [], exclude: [] };
+  return { defaultMode: "on", manageCompaction: true, threshold: false, perToolRun: false, toolTurnInterval: 1, thresholdTokens: 650_000, showPill: true, rules: [], exclude: [] };
 }
 
 function record(value: unknown, name: string): Record<string, unknown> {
@@ -129,6 +131,7 @@ export function parseFreehandConfig(value: unknown): FreehandConfig {
   }
   return {
     defaultMode: defaultMode === undefined ? defaults.defaultMode : mode(defaultMode, "defaultMode"),
+    manageCompaction: config.manageCompaction === undefined ? defaults.manageCompaction : booleanValue(config.manageCompaction, "manageCompaction"),
     threshold: config.threshold === undefined ? legacyThreshold : booleanValue(config.threshold, "threshold"),
     perToolRun: config.perToolRun === undefined ? legacyPerToolRun : booleanValue(config.perToolRun, "perToolRun"),
     toolTurnInterval: toolTurnInterval === undefined ? defaults.toolTurnInterval : positiveInteger(toolTurnInterval, "toolTurnInterval"),
@@ -231,7 +234,7 @@ export function resolveFreehandConfig(
   modelKey: string | undefined,
   temporaryMode?: FreehandMode,
 ): FreehandEffectiveConfig {
-  const base = { modelKey, threshold: config.threshold, perToolRun: config.perToolRun, toolTurnInterval: config.toolTurnInterval, thresholdTokens: config.thresholdTokens, targetTokens: config.targetTokens };
+  const base = { modelKey, manageCompaction: config.manageCompaction, threshold: config.threshold, perToolRun: config.perToolRun, toolTurnInterval: config.toolTurnInterval, thresholdTokens: config.thresholdTokens, targetTokens: config.targetTokens };
   if (modelKey) {
     const exclusion = config.exclude.find((match) => matchesFreehandModel(match, modelKey));
     if (exclusion) return { ...base, mode: "off", source: "excluded", reason: `Excluded by ${exclusion}` };

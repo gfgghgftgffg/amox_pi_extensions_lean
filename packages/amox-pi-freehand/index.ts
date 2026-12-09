@@ -1,7 +1,7 @@
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { ContextEditableContent, ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
-import { createFreehandModelChoice, defaultFreehandConfig, freehandConfigPath, loadFreehandConfig, saveFreehandConfig } from "./config.ts";
+import { createFreehandModelChoice, defaultFreehandConfig, freehandConfigPath, loadFreehandConfig, saveFreehandConfig, type FreehandConfig } from "./config.ts";
 import { hostSnapshot, isDelegated, type HostSnapshot } from "./host-adapter.ts";
 import { installFreehandHost } from "./host-lifecycle.ts";
 import { FreehandMemory, memoryPrompt, type MemoryAdjustment, type MemoryInput, type MemoryView } from "./memory.ts";
@@ -47,19 +47,26 @@ function reviewText(content: ContextEditableContent | undefined): string {
   }).filter(Boolean).join("\n");
 }
 
+// Pi replaces the extension on /reload but keeps the same session manager.
+const reloadKey = Symbol.for("amox-pi-freehand.reload-config.v1");
+type ReloadConfigs = WeakMap<ExtensionContext["sessionManager"], { path: string; config: FreehandConfig }>;
+const reloadConfigs = ((globalThis as typeof globalThis & { [reloadKey]?: ReloadConfigs })[reloadKey] ??= new WeakMap());
+
 export default function freehand(pi: ExtensionAPI): void {
   if (isDelegated()) return;
   const configPath = freehandConfigPath();
   const memory = new FreehandMemory(join(dirname(configPath), "freehand-memory"));
   const choice = createFreehandModelChoice();
-  let config = defaultFreehandConfig();
+  const disabledConfig: FreehandConfig = { ...defaultFreehandConfig(), defaultMode: "off", manageCompaction: false };
+  let config: FreehandConfig | undefined;
+  let configError: string | undefined;
   let latest: MemoryView | undefined;
   let lastRun: { timestamp: number; durationMs: number; path: string } | undefined;
   let notified = new Set<string>();
 
   const policy = (ctx: ExtensionContext) => {
     choice.select(ctx.model);
-    return choice.resolve(config);
+    return choice.resolve(config ?? disabledConfig);
   };
 
   const memoryOptions = (snapshot: HostSnapshot) => ({
@@ -129,9 +136,19 @@ export default function freehand(pi: ExtensionAPI): void {
     return true;
   }
 
-  pi.on("session_start", (_event, ctx) => {
-    try { config = loadFreehandConfig(configPath); }
-    catch (error) { ctx.ui.notify(error instanceof Error ? error.message : String(error), "error"); }
+  pi.on("session_start", (event, ctx) => {
+    const previous = reloadConfigs.get(ctx.sessionManager);
+    reloadConfigs.delete(ctx.sessionManager);
+    try {
+      config = loadFreehandConfig(configPath);
+      configError = undefined;
+    } catch (error) {
+      config = event.reason === "reload" && previous?.path === configPath ? previous.config : undefined;
+      choice.restore();
+      const action = config ? "Using the last valid configuration." : "Freehand is disabled.";
+      configError = `${error instanceof Error ? error.message : String(error)}. ${action} Fix the file and run /reload.`;
+      ctx.ui.notify(configError, "error");
+    }
   });
 
   installFreehandHost(pi, {
@@ -225,10 +242,18 @@ export default function freehand(pi: ExtensionAPI): void {
   });
 
   const ui = createFreehandUI({
-    getState: ctx => ({ config, configPath, effective: policy(ctx), pendingCount: latest?.pending?.edits.length, lastRun }),
-    setTemporaryMode(mode, ctx) { policy(ctx); choice.setTemporary(mode); },
+    getState: ctx => ({ config: config ?? disabledConfig, configPath, effective: policy(ctx), pendingCount: latest?.pending?.edits.length, lastRun }),
+    setTemporaryMode(mode, ctx) {
+      if (!config && configError) throw new Error(configError);
+      policy(ctx);
+      choice.setTemporary(mode);
+    },
     restoreModelChoice: () => choice.restore(),
-    updateConfig(next) { saveFreehandConfig(next, configPath); config = next; },
+    updateConfig(next) {
+      if (configError) throw new Error(configError);
+      saveFreehandConfig(next, configPath);
+      config = next;
+    },
     async reviewPending(ctx) {
       if (!ctx.isIdle()) { ctx.ui.notify("Wait for the current turn to settle.", "warning"); return; }
       if (policy(ctx).mode === "off") { ctx.ui.notify("Enable Freehand to review the pending proposal.", "info"); return; }
@@ -239,7 +264,10 @@ export default function freehand(pi: ExtensionAPI): void {
     },
   });
   pi.on("session_start", (_event, ctx) => ui.start(ctx));
-  pi.on("session_shutdown", (_event, ctx) => ui.stop(ctx));
+  pi.on("session_shutdown", (event, ctx) => {
+    if (event.reason === "reload" && config) reloadConfigs.set(ctx.sessionManager, { path: configPath, config });
+    ui.stop(ctx);
+  });
   pi.on("model_select", (_event, ctx) => { latest = undefined; ui.refresh(ctx); });
   pi.on("session_tree", (_event, ctx) => { latest = undefined; ui.refresh(ctx); });
   pi.on("agent_settled", (_event, ctx) => ui.refresh(ctx));

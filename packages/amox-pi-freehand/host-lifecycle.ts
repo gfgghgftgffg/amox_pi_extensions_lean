@@ -8,15 +8,14 @@ import type { MemoryRow } from "./memory-model.ts";
 
 const TIDY = "Review the entire Freehand transcript. Keep all history if it remains useful, or use the available tools to edit obsolete material. Briefly report any changes.";
 const MIN_SHORTCUT_TOKENS = 128;
-const MINIMAL_PREAMBLE = "You are a coding agent running in Pi.";
 
 function guidance(protocol: string, mode: HostPolicy["mode"], structured: boolean): string {
   return [
     "<freehand>",
-    "Pi sends you the conversation, runs the tools you call, and appends their results. How you do the task and manage your context is up to you. Aim to finish accurately and efficiently.",
+    "You decide when to edit your context.",
     structured ? "Use freehand_edit to inspect metadata for this branch. Submit edits to rows you can identify." : protocol,
     mode === "ask" ? "Submit the edits you propose. The user can accept, revise, or skip each change before it takes effect." : "Accepted edits take effect on the next request.",
-    "After each tool round you see context usage and elapsed time. When finished, reply with what you produced and where.",
+    "After each tool round you see context usage and elapsed time.",
     "</freehand>",
   ].join("\n");
 }
@@ -176,11 +175,9 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     completedToolTurns = 0;
     completedToolRounds = 0;
   });
-  pi.on("before_agent_start", (event, ctx) => {
+  pi.on("before_agent_start", event => {
     startedAt = Date.now();
     promptOptions = event.systemPromptOptions;
-    if (!active(ctx) || promptOptions.forceSystemPrompt !== undefined || promptOptions.customPrompt !== undefined) return;
-    promptOptions.customPrompt = MINIMAL_PREAMBLE;
   });
 
   // Pi 1.8 exposes a read-only session manager in commands. Apply a validated
@@ -263,18 +260,10 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       targeted ? undefined : fullReview ? `Context reached the ${selected.thresholdTokens}-token threshold. Review the full transcript for room to continue. Keep the current task, decisions and evidence. Shorten or drop obsolete material where useful.`
         : intervalReview ? `Consider what changed over the last ${selected.toolTurnInterval === 1 ? "tool round" : `${selected.toolTurnInterval} tool rounds`}. If that work made specific logs or attempts obsolete, shorten or drop those entries. Otherwise continue the task.` : undefined,
     ].filter(Boolean).join("\n");
-    // Pi projects an exact forceSystemPrompt after this hook and gives it priority.
-    const options = promptOptions;
-    const guidelines = options?.customPrompt === MINIMAL_PREAMBLE ? [
-        ...options.promptGuidelines,
-        ...options.selectedTools.filter(name => !options.hiddenTools.includes(name))
-          .flatMap(name => options.toolGuidelines[name] ?? []),
-    ] : [];
     const system = {
       ...(head?.role === "system" ? head : { role: "system" as const, content: "", timestamp: 0 }),
       sections: {
         ...(head?.role === "system" ? head.sections : undefined),
-        ...(guidelines.length ? { "amox-freehand-guidelines": `<guidelines>\n${[...new Set(guidelines)].join("\n")}\n</guidelines>` } : {}),
         "amox-freehand": guidance(protocol, selected.mode, structured),
       },
     };
@@ -552,7 +541,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
   }
 
   pi.on("session_before_compact", (event, ctx) => {
-    if (!active(ctx)) return;
+    if (!active(ctx) || policy?.manageCompaction === false) return;
     if (event.reason === "overflow") return;
     if (event.reason === "threshold") {
       const usage = ctx.getContextUsage();

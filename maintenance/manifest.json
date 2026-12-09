@@ -124,7 +124,7 @@
       "id": "amox-pi-freehand",
       "path": "packages/amox-pi-freehand",
       "packageName": "@gfgghgftgffg/amox-pi-freehand",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "entry": "index.ts",
       "maintenanceMode": "manual-fork",
       "releaseVersioning": "independent",

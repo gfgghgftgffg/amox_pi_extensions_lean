@@ -2,7 +2,13 @@
 
 Base: 80d21dfaeddecf33c389e83078a7fdbcb442823e
 Release after verified merge: @gfgghgftgffg/pi-goal-x-lean@0.1.13
-Release after human merge: @gfgghgftgffg/amox-pi-freehand@0.1.0
+Release after human merge: @gfgghgftgffg/amox-pi-freehand@0.1.1
+
+<!-- amox-release-summary:@gfgghgftgffg/amox-pi-freehand@0.1.1:start -->
+- Freehand now adds its editing instructions to Pi 1.8’s existing system prompt, preserving the tool descriptions, project instructions, skills, and rules supplied by Pi and other extensions.
+- Set `manageCompaction` to `false` to keep model-directed editing while Pi or another extension handles compaction. Freehand yields context management to an active Autoresearch loop and resumes when it pauses.
+- An invalid configuration disables Freehand on startup. If a reload encounters an invalid file, the session keeps its last valid configuration and reports how to recover.
+<!-- amox-release-summary:@gfgghgftgffg/amox-pi-freehand@0.1.1:end -->
 
 <!-- amox-release-summary:@gfgghgftgffg/amox-pi-freehand@0.1.0:start -->
 - Add Freehand as a standalone extension requiring Pi 1.8.0 or later. After each tool round the model sees context usage and elapsed time and can shorten, drop, or restore session entries; `on` is the default mode, with `ask` and `off` available per model.

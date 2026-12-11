@@ -31,7 +31,7 @@ Route Pi subagents by role, model, thinking level (`effort`), and tool allowlist
 
 2. Set `"fallbackSubagent": "none"` in your effective `subagents.json`. If you enable a `packageAgents` allowlist, include `@gfgghgftgffg/pi-task-router-lean`.
 
-3. Without a personal config, the extension falls back to the bundled [routing.toml](routing.toml), which defines five roles (`coding`, `search`, `verify`, `reasoning`, `general`) and nine candidates with specific provider IDs and will likely need adjustment on other machines. Copy [routing.toml](routing.toml) into your Pi agent directory (default `~/.pi/agent`), update the providers, model IDs, and effort levels to match your Pi registry, then run `/reload`.
+3. Without a personal config, the extension falls back to the bundled [routing.toml](routing.toml), which defines five roles (`coding`, `search`, `verify`, `reasoning`, `general`) and eleven candidates with specific provider IDs. Copy it into your Pi agent directory (default `~/.pi/agent`), update the providers, model IDs, and effort levels to match your Pi registry, then run `/reload`.
 
 ## Configuration
 

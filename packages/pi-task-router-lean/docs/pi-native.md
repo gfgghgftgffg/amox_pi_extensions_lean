@@ -80,7 +80,7 @@ effort = "medium"
 - `workflow`：运行路由版原生工作流。通过 JSON 字符串 `input` 提供 `script` / `scriptPath` / `name`、`candidates` 以及可选的 `args` / `resumeFromRunId`。适用于步骤、交接与失败规则可提前确定的批处理或流水线；探索或范围变动阶段优先直接 `run`。普通 `subagent` 工作流独立于此，需用户明确要求。
 - `help`：按需查看说明，`input` 为纯主题名：`choices`、`run`、`workflow` 或 `guide`（返回完整路由指南；也可手动执行 `/skill:task-routing` 加载）。
 
-定位、追踪和比对来源证据用 `search`。根据复杂度、风险和预算选择其候选。证据齐全后的复杂决策与权衡用 `reasoning`。
+简单查找由父会话直接完成。需要深入探索、追踪或比对来源时用 `search`。只有证据充分但父会话仍无法可靠解决问题时才用 `reasoning`。查询该角色的 `choices` 会返回 `parent.model` 和 `parent.thinking`。随包配置建议 GPT-6.3-Astra medium 及以上选 `reasoning:deep`（xhigh），其他情况选 `reasoning:default`（medium）。这由父会话按 `when` 选择，插件不会强制切换模型。
 
 ```js
 task_router({ op: "choices" })
@@ -90,10 +90,12 @@ task_router({ op: "run", candidate: "audit:risky", task: "独立验收……包�
 
 `run` 默认在后台执行。通过 `input` JSON 字符串传入可选项。`background: false` 等待结果，`name` 为子 Agent 命名，`max_turns` 设置回合上限，`isolation: "worktree"` 从已提交的 HEAD 开独立工作目录。有效的 lean 设置禁用 worktree 时，Router 会拒绝该请求。记录返回的 lean run ID，用 `subagent` 的 `result` 读取结果，或用 `steer` 向仍在运行的子会话补充信息。编码返修使用 `subagent` 的 `op: "run"`，在 `input` JSON 中设置 `resume` 为原 ID。Router 仅允许已核验路由的原子会话仍在内存时续聊，保留 ID、模型和思考档位。原会话已被清理或 `/reload` 后，续聊会明确拒绝，已保存的结果仍可用原 ID 查询。父线程按 Skill 管理总并发、共享目录的单 writer、独立验收及返修。Router 的 `max_concurrent` 和 `max_coding_repairs` 是父线程协调上限，lean 另行执行自身并发限制。
 
+随包 `routing.toml` 的同名模板配置如下，均包含 `codemode`：
+
 | 模板 | 子会话工具 |
 | --- | --- |
-| `coding`、`general` | read、grep、find、ls、bash、edit、write |
-| `verify` | read、grep、find、ls、bash，职责只允许运行检查 |
+| `coding`、`general` | read、bash、edit、write |
+| `verify` | read、bash，职责只允许运行检查 |
 | `search` | read、grep、find、ls，安装后可用 `web_access` |
 | `reasoning` | read、grep、find、ls |
 

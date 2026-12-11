@@ -109,11 +109,16 @@ test('loads bundled defaults and accepts custom roles in the personal file', t =
   const bundled = loadSnapshot(local.dir);
   assert.equal(bundled.filename, path.join(ROOT, 'routing.toml'));
   assert.equal(bundled.roles.size, 5);
-  assert.equal(bundled.candidates.size, 9);
+  assert.equal(bundled.candidates.size, 11);
   assert.equal(bundled.candidates.get('coding:default').provider, 'sub2api-mixed');
   for (const [name, role] of bundled.roles) {
     assert.equal(role.template, name);
-    assert(bundled.templates.get(name).selectors.has('read'));
+    assert(role.description);
+    const tools = bundled.templates.get(name).selectors;
+    assert(tools.has('read'));
+    for (const tool of ['ls', 'grep', 'find']) {
+      assert.equal(tools.has(tool), ['search', 'reasoning'].includes(name), `${name}: ${tool}`);
+    }
     assert(role.instructions.length > 0);
   }
   local.writeConfig(original + '\n' + configured);
@@ -122,6 +127,22 @@ test('loads bundled defaults and accepts custom roles in the personal file', t =
   assert.equal(custom.roles.get('audit').template, 'verify');
   assert.match(custom.roles.get('audit').instructions, /Audit with independent evidence\./);
   assert.equal(custom.candidates.get('audit:more').when, 'Same model, different thinking | exact');
+});
+
+test('reasoning choices report the live parent and both configured tiers', async t => {
+  const { ctx, start, execute } = simulatedHost(fixture(t));
+  start();
+  for (const [id, thinking] of [['gpt-6.2-sol', 'high'], ['gpt-6.3-astra', 'medium']]) {
+    ctx.model = { ...ctx.model, id };
+    ctx.thinkingLevel = thinking;
+    const { details } = await execute({ op: 'choices', role: 'reasoning' });
+    assert.deepEqual(details.parent, { model: id, thinking });
+    assert.deepEqual(details.candidates.map(c => [c.id, c.provider, c.model, c.thinking]), [
+      ['reasoning:default', 'sub2api-gpt-only', 'gpt-6.3-astra', 'medium'],
+      ['reasoning:deep', 'sub2api-gpt-only', 'gpt-6.3-astra', 'xhigh'],
+    ]);
+  }
+  assert.equal((await execute({ op: 'choices', role: 'search' })).details.parent, undefined);
 });
 
 test('reports source filename and field for malformed or invalid personal config without falling back', t => {

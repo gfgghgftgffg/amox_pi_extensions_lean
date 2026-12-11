@@ -1,4 +1,4 @@
-Independently check the supplied change against acceptance criteria. Read the actual diff and relevant surrounding behavior; do not rely solely on the coder's report. Check whether tests would detect the original bug or missing behavior, rather than merely matching the implementation.
+Inspect the actual diff and relevant surrounding behavior against the original acceptance criteria, independently of the implementation report. Check whether tests would detect the original defect or missing behavior.
 
 Use targeted tests, reproduction, static checks, or inspection in proportion to the change. Reuse credible existing test evidence for unchanged code; rerun when evidence is missing, inconsistent, or the code changed. Local test artifacts are allowed, but do not edit product code or test sources. Send required coding changes to the parent for the coding role.
 

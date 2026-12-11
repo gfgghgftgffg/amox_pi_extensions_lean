@@ -202,7 +202,9 @@ try {
   assert(declaration, 'Router should be declared in the first ordinary request');
   const system = JSON.stringify(first.messages.filter(message => ['system', 'developer'].includes(message.role)));
   assert.deepEqual(Object.keys(declaration.function.parameters.properties).sort(), ['candidate', 'input', 'op', 'role', 'task']);
-  assert.match(system, /Use search for file lookups and source comparisons/);
+  assert.match(system, /Handle simple, localized work directly/);
+  assert.match(system, /Use search for substantial exploration/);
+  assert.match(system, /Use reasoning only when you cannot reliably solve the problem despite sufficient evidence/);
   assert.match(system, /Use a fresh verifier for code changes/);
   assert.match(system, /For bounded batches, read help workflow/);
   assert.match(system, /its workflow needs an explicit request/);

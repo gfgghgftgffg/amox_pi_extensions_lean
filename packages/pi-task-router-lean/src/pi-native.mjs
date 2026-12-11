@@ -28,7 +28,7 @@ export const definition = {
   label: 'Task Router',
   description: "Discover routed roles, run routed subagents or workflows, or read help.",
   promptGuidelines: [
-    "Answer simple questions directly. Use task_router to delegate. Query choices by role. Use search for file lookups and source comparisons. Reserve reasoning for decisions after evidence is gathered. Match when to risk and budget. Use a fresh verifier for code changes. For bounded batches, read help workflow.",
+    "Handle simple, localized work directly. Use task_router when parallelism, context isolation, or specialist tools or models help. Query choices by role and match when to risk and budget. Use search for substantial exploration. Use reasoning only when you cannot reliably solve the problem despite sufficient evidence. Match its when hints to the parent model and thinking level returned by choices. Use a fresh verifier for code changes. For bounded batches, read help workflow.",
   ],
   parameters: {
     type: 'object',
@@ -115,11 +115,11 @@ function sameSelection(ctx, route) {
 }
 
 function coldBrief(role, instructions, task = '') {
-  return `# Role: ${role}\n\n${instructions}\n\n# Assigned task\n\n${task}`;
+  return `# Role: ${role}\n\n${instructions}\n\nThe parent manages todo and delegation.\n\n# Assigned task\n\n${task}`;
 }
 
 const helpTopics = {
-  choices: "op: \"choices\" discovers configured roles and candidates. Accepts `role` only (do not pass `task`, `candidate`, or `input` filters).\n\n- Omit `role` to list available roles and their optional descriptions.\n- Pass `role` to list full candidate IDs, `when` hints, and provider info (`provider: null` inherits the active parent provider at launch).\n- Weigh task complexity, risk, and budget: use `search` to locate, trace, and compare source evidence (picking its richer `when`-matched candidate only when needed); use `reasoning` for difficult decisions or trade-offs once evidence is available.\n\nExamples:\n- task_router({ op: \"choices\" })\n- task_router({ op: \"choices\", role: \"search\" })",
+  choices: "op: \"choices\" discovers configured roles and candidates. Accepts `role` only (do not pass `task`, `candidate`, or `input` filters).\n\n- Omit `role` to list available roles and their optional descriptions.\n- Pass `role` to list full candidate IDs, `when` hints, and provider info (`provider: null` inherits the active parent provider at launch).\n- Handle simple lookups directly. Use `search` for substantial evidence gathering. Use `reasoning` only when the parent cannot reliably solve the problem despite sufficient evidence. Match `when` to the returned `parent.model` and `parent.thinking`.\n\nExamples:\n- task_router({ op: \"choices\" })\n- task_router({ op: \"choices\", role: \"search\" })",
   run: "Pass candidate (full ID from choices) and task (self-contained brief with cwd/ref, scope, sources, constraints, acceptance checks and stop condition). Optional input JSON: background (boolean, default true), isolation (off or worktree), name (agent handle), max_turns (positive integer). Wait for completion and use subagent result with the run ID. Continue a live child with subagent run and resume in its input.",
   workflow: "Read `task_router({ op: \"help\", input: \"guide\" })` before authoring a workflow, and `subagent({ op: \"help\", input: \"workflow\" })` for native script syntax.\n\n- Use `op: \"workflow\"` when repeated steps, handoffs, and failure rules are known up front and batching or pipelining helps. Prefer direct `run` for exploration or changing scope. Ordinary `subagent` workflows are separate and require an explicit user request.\n- Pass a JSON string in `input`: `{ script | scriptPath | name, candidates, args?, resumeFromRunId? }`.\n  - `candidates`: full IDs of every candidate the script may call.\n  - `resumeFromRunId`: replay a settled workflow in the same session (omitted source, candidates, and args carry over).\n- Script rules: start with `export const meta = { name, description }`; call `routeAgent(candidateId, brief, opts?)` instead of routed `agent()`, composed with native `parallel` and `pipeline`.\n  - `opts`: `label`, `phase`, `isolation`, `gate`, `disallowedTools`, `schema`.\n  - Check `agentError(label)` when `routeAgent` returns `null`. For one-level nested saved workflows, call `workflow(name, args)` or `workflow({ scriptPath }, args)` and `const route = routeAgent.withAgent(agent)` for native phase grouping.\n- Tracking: wait for the workflow completion notification for results (do not call `subagent result` on workflow task IDs). Inspect routes and failed steps in `/agents → Workflows`. Workflow completion is separate from independent verification.",
 };
@@ -504,6 +504,9 @@ export function installRouter(pi, host) {
         : { roles: [...snapshot.roles].map(([role, { template, description }]) => ({
           role, template, ...(description === undefined ? {} : { description }),
         })), ...limits };
+      if (params.role === "reasoning") {
+        data.parent = { model: ctx.model?.id, thinking: ctx.thinkingLevel };
+      }
       return result(JSON.stringify(data, null, 2), data);
     }
     if (params.op === 'workflow') return executeWorkflow(params, signal, onUpdate, ctx);

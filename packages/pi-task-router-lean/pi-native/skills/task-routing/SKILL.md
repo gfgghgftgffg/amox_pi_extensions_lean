@@ -6,14 +6,15 @@ disable-model-invocation: true
 
 # Task Router
 
-Handle simple questions directly in the parent. Use `task_router` to launch configured candidates.
+Handle simple, localized work directly, including reading a few known files. Use `task_router` when parallelism, a separate context, specialized tools, or a different model or reasoning budget justifies the handoff. The parent owns task tracking and integration.
 
 Call `task_router({ op: "choices", role })` when you know the role. Omit `role` to discover roles and read their descriptions when available. Each role lists full candidate IDs and `when` hints. `choices` accepts `role` only. `provider: null` inherits the active parent provider at launch.
 
 Choose candidates by task complexity, risk, and reasoning budget:
 
-- Use `search` for read-only locating, tracing, and comparing source evidence, including conflicting sources. Do not treat all comparisons as heavy; weigh complexity, risk, and budget, and pick `search`'s richer `when`-matched candidate when a comparison is genuinely difficult.
-- Use `reasoning` for difficult decisions, design trade-offs, or synthesis once the relevant evidence is available.
+- Use `search` for substantial exploration, tracing, and source comparisons. Escalate for open-ended research or conflicting evidence, not simply because a source is online.
+- Use `reasoning` only when the parent cannot reliably solve the problem despite sufficient evidence. Query `choices` for `reasoning` and match the returned `parent.model` and `parent.thinking` to the candidate hints: GPT-6.3-Astra at medium or higher uses `reasoning:deep` (xhigh); all others use `reasoning:default` (medium). Give it the precise question, constraints, and evidence.
+- Use `general` for separable, non-specialist software and non-software work, including writing and synthesis from supplied material. Use `coding` for implementation and refactoring, and a fresh `verify` for code changes regardless of who made them.
 
 Launch direct runs with `op: "run"`, top-level `candidate` (full ID), and top-level `task` (cold-start brief).
 
@@ -37,7 +38,7 @@ Choose execution mode per phase; Router workflows do not require an explicit use
 
 Call `task_router({ op: "workflow", input: JSON.stringify({ script, candidates, args }) })`. Provide `script` (inline), `scriptPath` (absolute or project-relative), or `name` (saved workflow). The source starts with `export const meta = { name, description }`. Declare the full IDs of every candidate the script may use in `candidates`.
 
-Inside the script, call `routeAgent("audit:risky", "self-contained task brief", { label: "audit" })` in place of a routed `agent()` call. The helper invokes the native agent with the selected route. Compose it with native `parallel` and `pipeline`. Bound input batches so overlapping pipeline stages and direct runs fit within the shared Router concurrency budget.
+Inside the script, call `routeAgent("verify:risky", "self-contained task brief", { label: "audit" })` in place of a routed `agent()` call. The helper invokes the native agent with the selected route. Compose it with native `parallel` and `pipeline`. Bound input batches so overlapping pipeline stages and direct runs fit within the shared Router concurrency budget.
 
 `routeAgent` accepts `label`, `phase`, `isolation`, `gate`, `disallowedTools`, and `schema`. It returns text, a validated object when `schema` is set, or `null` on child failure. Without `label`, each candidate uses `candidate#1`, `candidate#2`, and so on in call order within the run. Check `agentError(label)` and preserve incomplete results. Set an explicit, unique `label` for a stable native `resume` handle. Candidates with thinking `off` require direct `run`.
 

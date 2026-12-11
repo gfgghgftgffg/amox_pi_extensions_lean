@@ -31,7 +31,7 @@
 
 2. 在有效的 `subagents.json` 中设置 `"fallbackSubagent": "none"`。如启用了 `packageAgents` 白名单，需加入 `@gfgghgftgffg/pi-task-router-lean`。
 
-3. 未创建个人配置时，扩展会回退使用随包的 [routing.toml](routing.toml)。该文件包含五个角色（`coding`、`search`、`verify`、`reasoning`、`general`）和九个绑定特定 provider ID 的候选，在其他机器上通常需要调整。将其复制到 Pi agent 目录（默认 `~/.pi/agent`），按本机 Pi 注册表修改 provider、模型 ID 和档位后执行 `/reload`。
+3. 未创建个人配置时，扩展会回退使用随包的 [routing.toml](routing.toml)。该文件包含五个角色（`coding`、`search`、`verify`、`reasoning`、`general`）和 11 个绑定特定 provider ID 的候选。将其复制到 Pi agent 目录（默认 `~/.pi/agent`），按本机 Pi 注册表修改 provider、模型 ID 和档位后执行 `/reload`。
 
 ## 配置
 

@@ -135,8 +135,11 @@
         "host-adapter.ts",
         "host-autoresearch.ts",
         "host-lifecycle.ts",
+        "working-set.ts",
+        "rollback.ts",
         "structured-tool.ts",
         "memory-model.ts",
+        "memory-store.ts",
         "memory.ts",
         "ui-review.ts",
         "ui.ts"

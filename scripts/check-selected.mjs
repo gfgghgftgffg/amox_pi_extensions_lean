@@ -8,7 +8,10 @@ try {
   const { manifest } = workspaceVersions(process.cwd());
   const selected = selectEntries(manifest.packages, ids);
   const commands = ids === undefined ? [["npm", ["run", "check"]]]
-    : selected.map((entry) => ["npm", ["run", "check", "--workspace", entry.path]]);
+    : selected.flatMap((entry) => entry.id === "pi-task-router-lean"
+      ? [["npm", ["test", "--workspace", entry.path]],
+        ["npm", ["run", "test:pi-native", "--workspace", entry.path, "--", "../pi-subagents-lean"]]]
+      : [["npm", ["run", "check", "--workspace", entry.path]]]);
   for (const [command, argv] of commands) {
     console.log(`Selected check: ${command} ${argv.join(" ")}`);
     const result = run(command, argv, { stdio: "inherit" });

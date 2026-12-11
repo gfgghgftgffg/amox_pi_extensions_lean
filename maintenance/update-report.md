@@ -8,6 +8,7 @@ Release after human merge: @gfgghgftgffg/amox-pi-freehand@0.2.0
 - Freehand asks the model to review the full visible history when input crosses a configurable soft budget (64,000 tokens by default, capped at 70% of the model window). The model can keep useful evidence or write its own summaries.
 - Freehand protects user instructions from rewrites, respects context filters when exposing originals, and keeps extension control messages out of the editable transcript.
 - When a provider rejects the edited history structure, Freehand can restore the previous branch projection. Overflow recovery has separate limits for temporary file-backed views and model reviews, and checks the full edited input before resuming the task.
+- If automatic recovery cannot shrink the input further, submit a local edit and use `/freehand-recover` before retrying. The default configuration does not fall back to Pi's summarizer.
 <!-- amox-release-summary:@gfgghgftgffg/amox-pi-freehand@0.2.0:end -->
 
 <!-- amox-release-summary:@gfgghgftgffg/amox-pi-freehand@0.1.1:start -->

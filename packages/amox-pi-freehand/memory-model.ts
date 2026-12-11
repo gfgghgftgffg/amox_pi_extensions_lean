@@ -27,6 +27,7 @@ export interface MemoryRow {
   state: "visible" | "dropped" | "archived" | "protected";
   preview?: string;
   original?: string;
+  textPath?: string;
   toolGroup?: string;
 }
 
@@ -40,6 +41,9 @@ interface Target {
   row: MemoryRow;
   original?: MemoryOriginal;
   message?: Message;
+  retainedState: "visible" | "dropped" | "archived";
+  editable: boolean;
+  canRestore: boolean;
 }
 
 export function digest(value: unknown): string {
@@ -68,26 +72,29 @@ export function parseOperation(value: unknown): MemoryOperation {
       typeof text === "string" && text.trim()) {
     return { id, rev, op, text };
   }
-  throw new Error(`Invalid ${String(op)} edit for ${id}`);
+  throw new Error("Each edit needs drop or restore, or replace or summary with nonempty text");
 }
 
 export function parseProposal(value: Record<string, unknown>): MemoryProposal {
-  if (Object.keys(value).length !== 4 || typeof value.id !== "string" ||
-      !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(value.id) || typeof value.scope !== "string" ||
+  if (value.type !== "proposal" || Object.keys(value).length !== 4 || !isProposalId(value.id) ||
+      typeof value.scope !== "string" ||
       !Array.isArray(value.edits) || value.edits.length === 0) {
     throw new Error("Proposal needs a fresh id, scope, and a nonempty edits array");
   }
   return { type: "proposal", id: value.id, scope: value.scope, edits: value.edits.map(parseOperation) };
 }
 
+export function isProposalId(value: unknown): value is string {
+  return typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(value);
+}
+
+export function originalStem(id: string): string {
+  return `v2-${digest(id)}`;
+}
+
 function preview(message: Message | undefined): string | undefined {
   const limit = 280;
-  if (!message || message.role === "system") return undefined;
-  if (message.role === "compactionSummary" || message.role === "branchSummary") {
-    return message.summary.slice(0, limit);
-  }
-  if (!("content" in message)) return undefined;
-  if (typeof message.content === "string") return message.content.slice(0, limit);
+  if (message?.role !== "assistant" && message?.role !== "toolResult") return undefined;
   let text = "";
   for (const block of message.content) {
     if (block.type === "text") text += block.text.slice(0, limit);
@@ -106,15 +113,22 @@ export function buildTargets(
   branch: readonly SessionEntry[],
   projected: readonly ProjectedSessionEntry[],
   protectedIds: ReadonlySet<string>,
+  visibleIds: ReadonlySet<string> | undefined,
+  committedEdits: ReadonlySet<string>,
+  reviewedDrops: ReadonlySet<string>,
 ): Map<string, Target> {
   const selected = new Map(projected.map((entry) => [entry.sourceEntry.id, entry]));
   const latestEdit = new Map<string, string>();
+  const externalEdits = new Set<string>();
+  for (const entry of branch) {
+    if (entry.type === "context_edit" && !committedEdits.has(entry.id)) externalEdits.add(entry.targetId);
+  }
   for (const { sourceEntry } of projected) {
     if (sourceEntry.type === "context_edit") latestEdit.set(sourceEntry.targetId, sourceEntry.id);
   }
   const targets = new Map<string, Target>();
   let group: string | undefined;
-  let calls = new Set<string>();
+  let calls = new Map<string, string>();
   for (const entry of branch) {
     if (entry.type !== "message" && entry.type !== "custom_message" &&
         entry.type !== "compaction" && entry.type !== "branch_summary") continue;
@@ -122,27 +136,46 @@ export function buildTargets(
     const message = projection?.messages.find((part) => part.role !== "system") ?? projection?.messages[0];
     const original = isOriginal(entry) ? entry : undefined;
     const role = entry.type === "message" ? entry.message.role : entry.type;
-    const isProtected = !original || entry.type === "custom_message" || protectedIds.has(entry.id);
-    const state = isProtected ? "protected" : !projection ? "archived" : message ? "visible" : "dropped";
-    const description = preview(message);
+    const protectedEntry = !original || entry.type === "custom_message" || protectedIds.has(entry.id);
+    const listed = visibleIds?.has(entry.id) ?? true;
+    const retainedState = !projection ? "archived" : message ? "visible" : "dropped";
+    const editId = latestEdit.get(entry.id);
+    const state = protectedEntry || !listed ? "protected" : retainedState;
+    const reviewedUserDrop = !!editId && reviewedDrops.has(editId);
+    const unfilteredOriginal = !editId || !externalEdits.has(entry.id);
+    const editable = !protectedEntry && (listed || (role === "user" &&
+      (retainedState === "visible" || (retainedState === "dropped" && reviewedUserDrop))));
+    const canRestore = role === "user"
+      ? retainedState === "dropped" && unfilteredOriginal && (visibleIds === undefined || reviewedUserDrop)
+      : unfilteredOriginal;
     let toolGroup: string | undefined;
     if (entry.type === "message" && entry.message.role === "assistant") {
-      calls = new Set(toolCalls(entry.message).map((call) => call.id));
+      calls = new Map(toolCalls(entry.message).map((call) => [call.id, call.name]));
       group = calls.size ? entry.id : undefined;
       toolGroup = group;
     } else if (entry.type === "message" && entry.message.role === "toolResult") {
-      if (calls.delete(entry.message.toolCallId)) toolGroup = group;
+      if (calls.get(entry.message.toolCallId) === entry.message.toolName) {
+        calls.delete(entry.message.toolCallId);
+        toolGroup = group;
+      }
     } else {
       calls.clear();
       group = undefined;
     }
-    const row: MemoryRow = { type: "entry", id: entry.id, role, state, rev: digest([
-      entry.id, state, latestEdit.get(entry.id), isProtected ? undefined : message,
-    ]) };
-    if (description) row.preview = description;
-    if (toolGroup) row.toolGroup = toolGroup;
-    if (original) row.original = `originals/${encodeURIComponent(entry.id)}.json`;
-    targets.set(entry.id, { row, original, message });
+    // Pi's original entries and context edits are immutable. Hash their identities, not megabytes of content.
+    const row: MemoryRow = { type: "entry", id: entry.id, role, state, rev: digest([entry.id, state, editId, retainedState]) };
+    if (state === "visible" || state === "dropped") {
+      const description = preview(message);
+      if (description) row.preview = description;
+      if (toolGroup) row.toolGroup = toolGroup;
+      if (unfilteredOriginal && (role === "assistant" || role === "toolResult")) {
+        const stem = `originals/${originalStem(entry.id)}`;
+        row.original = `${stem}.json`;
+        // The host can page a visible result through this file only while its text is the original.
+        if (role === "toolResult" && (!editId || state === "dropped")) row.textPath = `${stem}.txt`;
+      }
+    }
+    targets.set(entry.id, { row, original, message, retainedState, editable, canRestore });
   }
   return targets;
 }
@@ -193,11 +226,16 @@ export function makeDrafts(
     if (updates.has(edit.id)) throw new Error(`Conflicting edits for ${edit.id}`);
     const target = targets.get(edit.id);
     if (!target) throw new Error(`Entry ${edit.id} is outside the active branch`);
-    const { row, original, message } = target;
-    if (!original || row.state === "protected") throw new Error(`Entry ${edit.id} is protected`);
-    if (row.state === "archived") throw new Error(`Entry ${edit.id} is outside Pi's retained context`);
+    const { row, original, message, retainedState, editable, canRestore } = target;
+    if (!original || !editable) throw new Error(`Entry ${edit.id} is protected`);
+    if (retainedState === "archived") throw new Error(`Entry ${edit.id} is outside Pi's retained context`);
+    // Older published views can become stale even when their selected content happens to be unchanged.
     if (row.rev !== edit.rev) throw new Error(`Stale revision for ${edit.id}`);
-    if (row.state === "dropped" && edit.op !== "restore") {
+    if (row.role === "user" && edit.op !== "drop" && edit.op !== "restore") {
+      throw new Error(`User entry ${edit.id} can only be dropped or restored with explicit review`);
+    }
+    if (edit.op === "restore" && !canRestore) throw new Error(`Entry ${edit.id} has no eligible original to restore`);
+    if (retainedState === "dropped" && edit.op !== "restore") {
       throw new Error(`Entry ${edit.id} is dropped. Restore it first`);
     }
     let replacement: ContextEditEntryDraft["replacement"];
@@ -221,7 +259,7 @@ export function makeDrafts(
           replacement = { content: [...blocks.slice(0, index < 0 ? blocks.length : index), text,
             ...blocks.slice(index < 0 ? blocks.length : index)] };
         } else {
-          replacement = { content: from.role === "user" ? edit.text : [text] };
+          replacement = { content: [text] };
         }
       } else {
         throw new Error(`Unsupported edit for ${edit.id}`);

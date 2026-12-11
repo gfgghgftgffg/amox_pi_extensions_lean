@@ -2,7 +2,13 @@
 
 Base: 80d21dfaeddecf33c389e83078a7fdbcb442823e
 Release after verified merge: @gfgghgftgffg/pi-goal-x-lean@0.1.13
-Release after human merge: @gfgghgftgffg/amox-pi-freehand@0.1.1
+Release after human merge: @gfgghgftgffg/amox-pi-freehand@0.2.0
+
+<!-- amox-release-summary:@gfgghgftgffg/amox-pi-freehand@0.2.0:start -->
+- Freehand asks the model to review the full visible history when input crosses a configurable soft budget (64,000 tokens by default, capped at 70% of the model window). The model can keep useful evidence or write its own summaries.
+- Freehand protects user instructions from rewrites, respects context filters when exposing originals, and keeps extension control messages out of the editable transcript.
+- When a provider rejects the edited history structure, Freehand can restore the previous branch projection. Overflow recovery has separate limits for temporary file-backed views and model reviews, and checks the full edited input before resuming the task.
+<!-- amox-release-summary:@gfgghgftgffg/amox-pi-freehand@0.2.0:end -->
 
 <!-- amox-release-summary:@gfgghgftgffg/amox-pi-freehand@0.1.1:start -->
 - Freehand now adds its editing instructions to Pi 1.8’s existing system prompt, preserving the tool descriptions, project instructions, skills, and rules supplied by Pi and other extensions.

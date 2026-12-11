@@ -76,7 +76,7 @@ test("native fallback exposes model controls, editable lists, review and details
   await f.ui.command("", f.ctx);
   assert.equal(f.reviews(), 1);
   await f.ui.command("status", f.ctx);
-  for (const detail of ["Context: 23 / 100 tokens", "35 ms", "/path/memory", "/path/freehand.json", "/path/session.jsonl"]) {
+  for (const detail of ["Working set: 64,000 tokens (default)", "Context: 23 / 100 tokens", "35 ms", "/path/memory", "/path/freehand.json", "/path/session.jsonl"]) {
     assert.ok(f.notices.at(-1)[0].includes(detail), `Missing detail: ${detail}`);
   }
   f.choices.push("Defaults and pill visibility", "Manage Pi compaction · on");
@@ -148,6 +148,29 @@ test("target settings save, validate, display, and clear through the native menu
   await f.ui.command("status", f.ctx);
   assert.match(f.notices.at(-1)[0], /Threshold review: on at 200 context tokens/);
   assert.doesNotMatch(f.notices.at(-1)[0], /Target:/);
+});
+
+test("working set saves, validates, displays and clears to the default through the native menu", async (t) => {
+  const f = fixture(t);
+  async function set(label, value) {
+    f.choices.push("Defaults and pill visibility", label);
+    f.edits.push(value);
+    await f.ui.command("", f.ctx);
+  }
+  await set("Working set · 64,000 tokens (default)", "4096");
+  assert.equal(f.host.getState().config.workingSetTokens, 4_096);
+  await f.ui.command("status", f.ctx);
+  assert.match(f.notices.at(-1)[0], /Working set: 4,096 tokens/);
+  assert.doesNotMatch(f.notices.at(-1)[0], /Working set: 4,096 tokens \(default\)/);
+
+  await set("Working set · 4,096 tokens", "4095");
+  assert.match(f.notices.at(-1)[0], /workingSetTokens must be a positive integer of at least 4096/);
+  assert.equal(f.host.getState().config.workingSetTokens, 4_096);
+
+  await set("Working set · 4,096 tokens", "");
+  assert.equal(f.host.getState().config.workingSetTokens, undefined);
+  await f.ui.command("status", f.ctx);
+  assert.match(f.notices.at(-1)[0], /Working set: 64,000 tokens \(default\)/);
 });
 
 test("threshold and per-tool-run toggles are independent and reveal only relevant numbers", async (t) => {

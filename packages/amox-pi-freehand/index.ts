@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path";
-import { isDeepStrictEqual } from "node:util";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import type { ContextEditableContent, ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { createFreehandModelChoice, defaultFreehandConfig, freehandConfigPath, loadFreehandConfig, saveFreehandConfig, type FreehandConfig } from "./config.ts";
 import { hostSnapshot, isDelegated, type HostSnapshot } from "./host-adapter.ts";
@@ -55,7 +55,10 @@ const reloadConfigs = ((globalThis as typeof globalThis & { [reloadKey]?: Reload
 export default function freehand(pi: ExtensionAPI): void {
   if (isDelegated()) return;
   const configPath = freehandConfigPath();
-  const memory = new FreehandMemory(join(dirname(configPath), "freehand-memory"));
+  const persistent = new FreehandMemory(join(dirname(configPath), "freehand-memory"));
+  let memory = persistent;
+  let ephemeral: string | undefined;
+  let visibleIds: ReadonlySet<string> = new Set();
   const choice = createFreehandModelChoice();
   const disabledConfig: FreehandConfig = { ...defaultFreehandConfig(), defaultMode: "off", manageCompaction: false };
   let config: FreehandConfig | undefined;
@@ -71,11 +74,17 @@ export default function freehand(pi: ExtensionAPI): void {
 
   const memoryOptions = (snapshot: HostSnapshot) => ({
     protectedIds: protectedIds(snapshot.branch),
+    visibleIds,
     requireReview: policy(snapshot.ctx).mode !== "on",
   });
 
   function synchronize(snapshot: HostSnapshot, response?: MemoryInput): MemoryView {
     const start = Date.now();
+    if (!snapshot.ctx.sessionManager.getSessionFile() && !ephemeral) {
+      mkdirSync(dirname(configPath), { recursive: true, mode: 0o700 });
+      ephemeral = mkdtempSync(join(dirname(configPath), ".freehand-"));
+      memory = new FreehandMemory(ephemeral);
+    }
     const next = memory.sync(snapshot.ctx.sessionManager, memoryOptions(snapshot), response);
     const notices = new Set(next.notices);
     for (const notice of notices) if (!notified.has(notice)) snapshot.ctx.ui.notify(notice, "warning");
@@ -102,6 +111,7 @@ export default function freehand(pi: ExtensionAPI): void {
       return {
         id: edit.id,
         op: edit.op,
+        userMessage: row?.role === "user",
         label: `${row?.role ?? "entry"} ${edit.id} · proposed ${edit.op}`,
         currentText: visible ? reviewText(current.content) : "[absent from context]",
         originalText: reviewText(original?.type === "message" ? original.message.content : original?.content),
@@ -154,9 +164,10 @@ export default function freehand(pi: ExtensionAPI): void {
   installFreehandHost(pi, {
     policy,
     memory: {
-      publish(snapshot) {
+      publish(snapshot, visible) {
+        if (visible) visibleIds = visible;
         const view = synchronize(snapshot);
-        return { path: view.transcriptPath, protocol: memoryPrompt(view), scope: view.scope, rangeView: view.rangeView,
+        return { path: view.transcriptPath, proposalPath: view.proposalPath, protocol: memoryPrompt(view), scope: view.scope, rangeView: view.rangeView,
           rows: view.rows, receipts: view.receipts, newReceiptIds: view.newReceiptIds, hasOpenProposal: !!(view.approved || view.pending) };
       },
       submit(snapshot, proposal) {
@@ -170,9 +181,9 @@ export default function freehand(pi: ExtensionAPI): void {
         if (view.approved) return { id: view.approved.id, needsReview: false, recovering: view.recovering === view.approved.id };
         if (view.pending) return { id: view.pending.id, needsReview: view.pendingRequiresReview || policy(snapshot.ctx).mode === "ask" };
       },
-      stage(proposal, snapshot) {
+      stage(proposal, snapshot, check) {
         const session = snapshot.ctx.sessionManager;
-        const options = { ...memoryOptions(snapshot), priorDrafts: snapshot.drafts };
+        const options = { ...memoryOptions(snapshot), priorDrafts: snapshot.drafts, check };
         if (latest?.pending?.id === proposal.id) {
           if (proposal.needsReview || policy(snapshot.ctx).mode !== "on") return [];
           memory.approve(session, proposal.id, { ...options, unattended: true });
@@ -187,7 +198,7 @@ export default function freehand(pi: ExtensionAPI): void {
         const view = synchronize(snapshot);
         const proposal = view.approved ?? view.pending;
         if (!proposal) {
-          ctx.ui.notify(`Append a Freehand proposal to ${view.transcriptPath}, then run /freehand-recover.`, "warning");
+          ctx.ui.notify(`Read ${view.transcriptPath}, append a proposal to ${view.proposalPath}, then run /freehand-recover.`, "warning");
           return false;
         }
         if (proposal.edits.some(edit => edit.op === "restore")) {
@@ -218,23 +229,27 @@ export default function freehand(pi: ExtensionAPI): void {
         }
       },
       recoveryArmed: ctx => memory.recoveryArmed(ctx.sessionManager),
-      recoverContext(snapshot, messages) {
+      recoverContext(snapshot, messages, matches) {
         const drafts = memory.recoveryDrafts(snapshot.ctx.sessionManager, memoryOptions(snapshot));
         if (!drafts.length) return;
-        const replacements = new Map<number, (typeof messages)[number] | null>();
+        const replacements = new Map(drafts.map(draft => [draft.targetId, draft.replacement]));
+        const matchedIds = new Set(matches.values());
         for (const draft of drafts) {
-          const projected = snapshot.projection.find(entry => entry.sourceEntry.id === draft.targetId);
-          const original = projected?.messages[0];
-          const matches = original ? messages.flatMap((message, index) => isDeepStrictEqual(message, original) ? [index] : []) : [];
-          if (matches.length !== 1 || replacements.has(matches[0])) {
+          if (!matchedIds.has(draft.targetId)) {
             throw new Error(`Cannot identify Freehand recovery target ${draft.targetId} in the active request context`);
           }
-          replacements.set(matches[0], draft.replacement === null ? null :
-            { ...original, content: draft.replacement.content } as (typeof messages)[number]);
         }
-        return messages.flatMap((message, index) => {
-          const replacement = replacements.get(index);
-          return replacement === null ? [] : [replacement ?? message];
+        return messages.flatMap(message => {
+          const id = matches.get(message);
+          if (!id) return [message];
+          const replacement = replacements.get(id);
+          if (replacement === undefined) return [message];
+          // Check later provider filters against the approved view, not its source.
+          matches.delete(message);
+          if (replacement === null) return [];
+          const revised = { ...message, content: replacement.content } as typeof message;
+          matches.set(revised, id);
+          return [revised];
         });
       },
     },
@@ -267,9 +282,16 @@ export default function freehand(pi: ExtensionAPI): void {
   pi.on("session_shutdown", (event, ctx) => {
     if (event.reason === "reload" && config) reloadConfigs.set(ctx.sessionManager, { path: configPath, config });
     ui.stop(ctx);
+    latest = undefined;
+    visibleIds = new Set();
+    if (ephemeral) {
+      rmSync(ephemeral, { recursive: true, force: true });
+      ephemeral = undefined;
+      memory = persistent;
+    }
   });
   pi.on("model_select", (_event, ctx) => { latest = undefined; ui.refresh(ctx); });
-  pi.on("session_tree", (_event, ctx) => { latest = undefined; ui.refresh(ctx); });
+  pi.on("session_tree", (_event, ctx) => { latest = undefined; visibleIds = new Set(); ui.refresh(ctx); });
   pi.on("agent_settled", (_event, ctx) => ui.refresh(ctx));
   pi.registerCommand("freehand", { description: "Configure Freehand and review context edits", handler: ui.command });
   pi.registerShortcut(FREEHAND_SHORTCUT, {

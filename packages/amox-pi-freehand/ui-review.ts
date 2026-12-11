@@ -8,6 +8,7 @@ export interface FreehandReviewItem {
   currentText: string;
   originalText: string;
   proposedText?: string;
+  userMessage?: boolean;
   op: "summary" | "replace" | "drop" | "restore";
   path?: string;
 }
@@ -91,7 +92,7 @@ export async function reviewFreehandItems(
     const actions = op === "restore"
       ? ["View current", "View original", "Skip restore", "Restore original", "Back"]
       : ["Accept proposed change", "View current", "View proposed", "Keep current", "Drop from context",
-        "Shorten with editable replacement", "Back"];
+        ...(item.userMessage ? [] : ["Shorten with editable replacement"]), "Back"];
     const choice = await ctx.ui.select(prompt, actions, dialog);
     if (ctx.signal?.aborted) return;
     if (choice === "View current") {

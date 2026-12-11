@@ -13,6 +13,7 @@ export interface HostPolicy {
   modelKey?: string;
   mode: "off" | "on" | "ask";
   manageCompaction?: boolean;
+  workingSetTokens?: number;
   threshold: boolean;
   perToolRun: boolean;
   toolTurnInterval: number;
@@ -34,14 +35,14 @@ export interface HostProposal {
 }
 
 export interface HostMemory {
-  publish(snapshot: HostSnapshot): { path: string; protocol: string; scope: string; rangeView?: string; rows: readonly MemoryRow[]; receipts: readonly MemoryReceipt[]; newReceiptIds: readonly string[]; hasOpenProposal: boolean };
+  publish(snapshot: HostSnapshot, visibleIds?: ReadonlySet<string>): { path: string; proposalPath: string; protocol: string; scope: string; rangeView?: string; rows: readonly MemoryRow[]; receipts: readonly MemoryReceipt[]; newReceiptIds: readonly string[]; hasOpenProposal: boolean };
   submit(snapshot: HostSnapshot, proposal: MemoryProposal): void;
   collect(snapshot: HostSnapshot, response?: { line: string; editableIds: ReadonlySet<string> }): HostProposal | undefined;
-  stage(proposal: HostProposal, snapshot: HostSnapshot): readonly SessionBoundaryDraft[];
+  stage(proposal: HostProposal, snapshot: HostSnapshot, check?: (drafts: readonly SessionBoundaryDraft[]) => void): readonly SessionBoundaryDraft[];
   armRecovery(snapshot: HostSnapshot): Promise<boolean>;
   rejectOverflowedRecovery(snapshot: HostSnapshot): void;
   recoveryArmed?(ctx: ExtensionContext): boolean;
-  recoverContext(snapshot: HostSnapshot, messages: ContextEvent["messages"]): ContextEvent["messages"] | undefined;
+  recoverContext(snapshot: HostSnapshot, messages: ContextEvent["messages"], matches: Map<ContextEvent["messages"][number], string>): ContextEvent["messages"] | undefined;
 }
 
 export interface HostAdapters {

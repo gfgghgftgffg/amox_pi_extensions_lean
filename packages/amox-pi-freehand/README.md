@@ -49,6 +49,18 @@ Use `/freehand ask`, `/freehand on`, or `/freehand off` to change mode temporari
 /freehand-tidy Keep the reproduction command and the first failing assertion. Shorten the passing test output.
 ```
 
+## Working set and paging
+
+`workingSetTokens` sets a soft budget, defaulting to 64,000 tokens and capped at 70% of the model window. Set it in the `/freehand` defaults menu or per model in `rules` (minimum 4,096).
+
+When estimated input crosses the budget and there is editable history, Freehand asks the model for a separate review aiming for 80% of the budget. The model sees the full visible history and can summarize, drop obsolete entries or reply `KEEP` to resume unchanged. The review rearms once input returns within budget. A simultaneous `targetTokens` review takes precedence and enforces its strict goal.
+
+Only overflow recovery uses temporary excerpts. Large plain-text tool results and assistant replies show their head, tail and file path, then just a path if necessary. Reviews accept text proposals only and block tool calls. Freehand measures progress against the full edited history, not the temporary view. During normal work, read available originals from the index in slices with `read` (`offset`, `limit`) or the shell. Estimates may differ from provider token counts.
+
+Extension tool results are treated like built-in tool results. Custom messages are protected controls by default. Only mark plain-text data, never instructions, with `details: { freehand: "data" }` to opt into paging.
+
+User messages cannot be rewritten. The latest user request is protected; dropping or restoring an older one needs explicit approval even in `on` mode (`/freehand review`). User and control message bodies are not exported in the index. Freehand exposes originals only for eligible rows matched at its `context_with_system` hook and recoverable history on that branch. Run redaction in `context` or before Freehand; it cannot observe later hooks or provider-side transformations. These files are not a sandbox against a shell running as the same OS user. In-memory sessions clean up their temporary directory on normal shutdown.
+
 ## Optional reminders
 
 With both switches off (the default), the model manages context on its own. Freehand gives it a hint when usage crosses 50% of the window and asks it to review history at 70%. Even then, the model can keep everything it still needs.
@@ -71,10 +83,14 @@ For example, to prompt at 80,000 tokens, put the following in `~/.pi/agent/freeh
 
 ## How edits reach Pi
 
-By default Freehand handles Pi’s routine threshold compaction and manual `/compact`. To use Pi’s summarizer or another compaction extension, set `"manageCompaction": false` in `freehand.json`, or turn off `Manage Pi compaction` in the `/freehand` defaults menu. Pi and its other extensions then handle compaction. The model can still edit history, and `/freehand-tidy` still requests a review.
+By default Freehand owns threshold, overflow and manual `/compact` handling. It does not fall back to Pi’s summarizer. Explicit history-structure rejections can roll back unaccepted edits on this branch to the previous projection, including earlier summaries. A fresh proposal ID cannot replay the same rejected batch. Rate limits, authentication failures and generic network errors do not cause a rollback.
+
+Each run allows one automatic retry after rollback, two emergency paging levels and two completed recovery reviews. A restored request can still enter overflow recovery. Freehand retries an overflow only when the estimated request shrinks including review instructions and the entry index. If the model replies `KEEP`, progress stalls or recovery runs out, inspect the index, submit a local reduction, run `/freehand-recover` and retry.
+
+To delegate compaction and disable soft-budget reviews and emergency paging, set `"manageCompaction": false` in `freehand.json` or turn off `Manage Pi compaction` in `/freehand` defaults. The model can still edit history, and `/freehand-tidy` still requests a review.
 
 During an active Autoresearch loop, Freehand yields both context editing and compaction. Pausing the loop restores the current Freehand configuration.
 
-The model normally submits edits through a branch-specific transcript using the shell or Pi’s `read` and `edit` tools. To use the optional structured editor, start Pi with `pi --tools bash,freehand_edit`. It lets the model inspect row metadata by role and submit edits against a specific revision. Freehand protects the latest user request. When the window fills or the provider reports overflow, Pi can use its built-in compaction if enabled.
+Read the branch index in `transcript.jsonl` and append one proposal line to `proposals.jsonl` beside it. Legacy appends to the index are still accepted. Malformed proposals receive a rejection without blocking refresh. A range summary beginning with a complete tool group keeps calls and results paired and puts the summary in the first result. To inspect metadata by role and submit edits against specific revisions, start Pi with `pi --tools bash,freehand_edit`.
 
 For package checks, see [MAINTENANCE.md](MAINTENANCE.md).

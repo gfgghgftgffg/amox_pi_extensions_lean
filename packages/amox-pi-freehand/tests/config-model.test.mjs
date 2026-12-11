@@ -93,6 +93,33 @@ test("rejects unsafe targets and reports both settings for incompatible inherite
     /rules\[0\]\.targetTokens \(650001\).*rules\[0\]\.thresholdTokens \(inherited\) \(650000\)/);
 });
 
+test("working sets validate at the global and rule level, inherit per model, and stay unset by default", () => {
+  for (const workingSetTokens of [0, -1, 4095, 1.5, null, "64000", Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => parseFreehandConfig({ workingSetTokens }), /workingSetTokens must be a positive integer/);
+  }
+  assert.throws(() => parseFreehandConfig({ rules: [{ match: "p/*", mode: "on", workingSetTokens: 4095 }] }),
+    /rules\[0\]\.workingSetTokens must be a positive integer of at least 4096/);
+
+  const defaults = defaultFreehandConfig();
+  assert.equal("workingSetTokens" in defaults, false);
+  assert.equal("workingSetTokens" in parseFreehandConfig({}), false);
+  assert.equal("workingSetTokens" in resolveFreehandConfig(defaults, "p/m"), false);
+
+  const config = parseFreehandConfig({
+    workingSetTokens: 12_000,
+    rules: [
+      { match: "p/*", mode: "on", workingSetTokens: 8_000 },
+      { match: "p/m", mode: "on", workingSetTokens: 4_096 },
+      { match: "q/*", mode: "on" },
+    ],
+  });
+  assert.equal(resolveFreehandConfig(config, "p/m").workingSetTokens, 4_096);
+  assert.equal(resolveFreehandConfig(config, "p/other").workingSetTokens, 8_000);
+  assert.equal(resolveFreehandConfig(config, "q/m").workingSetTokens, 12_000);
+  assert.equal(resolveFreehandConfig(config, "p/m", "ask").workingSetTokens, 4_096);
+  assert.equal(resolveFreehandConfig(config, undefined).workingSetTokens, 12_000);
+});
+
 test("legacy cadence and interval input migrate to independent boolean switches", () => {
   const parsed = (value) => switches(parseFreehandConfig(value));
   assert.deepEqual(parsed({}), { threshold: false, perToolRun: false });
@@ -221,7 +248,14 @@ test("config defaults to on with both reminders off, saves booleans and round-tr
   const saved = { ...config, manageCompaction: false, showPill: false, targetTokens: 2000 };
   saveFreehandConfig(saved, path);
   assert.deepEqual(loadFreehandConfig(path), saved);
+  assert.equal("workingSetTokens" in JSON.parse(readFileSync(path, "utf8")), false);
   assert.deepEqual(readdirSync(root), ["freehand.json"]);
+
+  const sized = parseFreehandConfig({ workingSetTokens: 10_000, rules: [
+    { match: "provider/*", mode: "on", workingSetTokens: 4_096 },
+  ] });
+  saveFreehandConfig(sized, path);
+  assert.deepEqual(loadFreehandConfig(path), sized);
 
   const legacy = parseFreehandConfig({
     cadence: "either",

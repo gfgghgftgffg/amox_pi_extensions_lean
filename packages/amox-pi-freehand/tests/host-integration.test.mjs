@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
+import { createJiti } from "jiti";
 import { createIsolatedEnvironment, resolveHostModulePath } from "../../../scripts/lib/isolated-pi-session.mjs";
 
 const hostPath = resolveHostModulePath({ requireFrom: import.meta.url });
@@ -51,10 +52,11 @@ function withSession(title, fn, options = {}) {
       if (faux) modelRuntime.registerNativeProvider(faux.provider);
       const model = faux?.getModel() ?? modelRuntime.getModel("openai", options.model ?? primary);
       assert.ok(model);
+      const lastFactory = options.freehandLast ? (await createJiti(import.meta.url).import(extension)).default : undefined;
       const resourceLoader = new host.DefaultResourceLoader({
         cwd: isolated.cwd, agentDir: isolated.agentDir, settingsManager, noExtensions: true,
         systemPrompt: options.stockPrompt ? undefined : "Custom prefix marker", additionalSkillPaths: [skillDir],
-        additionalExtensionPaths: [extension, ...(options.autoresearch ? [options.autoresearch] : [])],
+        additionalExtensionPaths: [...(lastFactory ? [] : [extension]), ...(options.autoresearch ? [options.autoresearch] : [])],
         extensionFactories: [(api) => {
           pi = api;
           if (options.compactor) api.on("session_before_compact", options.compactor);
@@ -73,7 +75,7 @@ function withSession(title, fn, options = {}) {
           api.on("turn_end", event => event.toolResults.length && ({ entries: [...event.entries, {
             type: "custom", customType: "other-extension", data: { ids: event.toolResultEntryIds },
           }] }));
-        }],
+        }, ...(lastFactory ? [lastFactory] : [])],
       });
       const streamFunction = (model, context) => {
         const request = { model, messages: structuredClone(context.messages) };
@@ -188,6 +190,11 @@ withSession("preserves prompt, tools and context filters and applies a native ed
   assert.doesNotMatch(prompt, /<freehand-state>|elapsed=/);
   assert.ok(ai.getCurrentTools(requests[1].messages).some(tool => tool.name === "bash"));
   assert.doesNotMatch(JSON.stringify(requests[1].messages), /hidden goal audit/);
+  const index = readFileSync(transcriptPath(requests[1]), "utf8");
+  assert.doesNotMatch(index, /hidden goal audit/);
+  const hidden = index.trim().split("\n").map(JSON.parse).find(row => row.role === "custom_message");
+  assert.equal(hidden.original, undefined);
+  assert.equal(hidden.state, "protected");
   assert.match(JSON.stringify(requests[2].messages), /short evidence/);
   assert.match(JSON.stringify(requests[2].messages), /parallel evidence/);
   assert.match(requests[2].messages.at(-1).content, /ctx=.*elapsed=/);
@@ -377,6 +384,7 @@ withSession("the latest tool result can be shortened directly from the frozen st
   const results = requests[2].messages.filter(message => message.role === "toolResult");
   assert.equal(results.find(message => message.toolCallId === "read-log").content[0].text, "retained result");
   assert.match(requests[2].messages.at(-1).content, /Freehand edit applied\./);
+  assert.ok(!requests[2].messages.some(m => m.role === "user" && String(m.content).includes("Use bash:")));
   assert.doesNotMatch(requests[2].messages.at(-1).content, /Use bash:|what changed over the last tool round/);
   assert.doesNotMatch(ai.getCurrentSystemPrompt(requests[2].messages), /Freehand edit applied/);
   assert.doesNotMatch(requests[3].messages.at(-1).content, /Freehand edit applied|Use bash:/);
@@ -479,7 +487,8 @@ withSession("switching branches hides shortcuts targeting the previous transcrip
     : { text: "Done" });
   await session.prompt("Read the log on the first branch");
   const mainPath = transcriptPath(requests[1]);
-  assert.ok(requests[1].messages.at(-1).content.includes(mainPath));
+  const mainInbox = join(dirname(mainPath), "proposals.jsonl");
+  assert.ok(requests[1].messages.at(-1).content.includes(mainInbox));
   const sharedResult = session.sessionManager.getBranch().find(entry => entry.message?.toolCallId === "read-log-1");
   assert.ok(sharedResult);
   await session.navigateTree(sharedResult.id);
@@ -487,9 +496,10 @@ withSession("switching branches hides shortcuts targeting the previous transcrip
   const branchPath = transcriptPath(requests[3]);
   assert.ok(branchPath);
   assert.notEqual(branchPath, mainPath);
-  assert.ok(requests[3].messages.at(-1).content.includes(branchPath));
+  assert.ok(requests[3].messages.at(-1).content.includes(join(dirname(branchPath), "proposals.jsonl")));
   for (const request of requests.slice(2)) {
     assert.equal(JSON.stringify(request.messages).includes(mainPath), false);
+    assert.equal(JSON.stringify(request.messages).includes(mainInbox), false);
   }
 }, { config: { cadence: "perToolTurn" } });
 
@@ -517,7 +527,7 @@ withSession("a receipt and a pressure crossing share one request", async ({ sess
   await session.prompt("Second request");
   assert.equal(requests.length, 2);
   const note = requests[1].messages.at(-1).content;
-  assert.match(note, /Freehand edit rejected\. Stale Freehand view/);
+  assert.match(note, /Freehand edit rejected\. .*Stale Freehand view/);
   assert.match(note, /reached 50%/);
   assert.equal(JSON.stringify(requests[1].messages).match(/Freehand edit rejected/g)?.length, 1);
 });
@@ -534,7 +544,7 @@ withSession("reports a rejected range once with its reason", async ({ session, r
   });
   await session.prompt("Complete the task");
   assert.equal(requests.length, 4);
-  assert.match(requests[2].messages.at(-1).content, /Freehand edit rejected\. Stale Freehand view/);
+  assert.match(requests[2].messages.at(-1).content, /Freehand edit rejected\. .*Stale Freehand view/);
   assert.doesNotMatch(requests[2].messages.at(-1).content, /Use bash:|what changed over the last tool round/);
   assert.doesNotMatch(requests[3].messages.at(-1).content, /Freehand edit rejected/);
   assert.ok(!session.sessionManager.getBranch().some(entry => entry.type === "context_edit"));
@@ -555,7 +565,7 @@ withSession("reports a receipt created on the first request after resume", async
   appendFileSync(path, '{"view":"stale","replaces":[1,1]}\n');
   const reopened = await resume();
   await reopened.prompt("Second request");
-  assert.match(requests[1].messages.at(-1).content, /Freehand edit rejected\. Stale Freehand view/);
+  assert.match(requests[1].messages.at(-1).content, /Freehand edit rejected\. .*Stale Freehand view/);
   await reopened.prompt("Third request");
   assert.doesNotMatch(JSON.stringify(requests[2].messages.at(-1).content), /Freehand edit rejected/);
 }, { persistent: true });
@@ -642,7 +652,7 @@ withSession("Pi compacts an overflowing target review and checks the target befo
   assert.match(targetPrompt(requests.at(-1)), /freehand-target-review/);
   assert.equal(requests.slice(3).filter(r => !targetPrompt(r).includes("summarization assistant")).length, 1);
   assert.match(notices.join("\n"), /Freehand stopped before resuming the task.*strictly below 3300 estimated input tokens/);
-}, { config: targetConfig });
+}, { config: { ...targetConfig, manageCompaction: false } });
 
 withSession("a completed review above the window allows Pi compaction and rechecks on the next task request", async ({ session, requests, notices, script }) => {
   script((request, n) => {
@@ -660,7 +670,7 @@ withSession("a completed review above the window allows Pi compaction and rechec
   assert.ok(notices.some(notice => notice.includes("Retry the unfinished task")));
   await session.prompt("Retry the unfinished task");
   assert.match(targetPrompt(requests.at(-1)), /freehand-target-review/);
-}, { config: targetConfig });
+}, { config: { ...targetConfig, manageCompaction: false } });
 
 for (const scenario of [
   { name: "no progress", notice: /No effective reduction/, text: () => "KEEP" },
@@ -798,8 +808,10 @@ withSession("ask proposals survive model changes, disabled mode and session resu
 withSession("ask reviews the projected text before accepting the model's exact replacement", async ({ session, requests, script, review }) => {
   const original = "first untrimmed entry";
   const draft = "a second revision";
-  const id = session.sessionManager.appendMessage({ role: "user", content: original, timestamp: 1 });
-  session.sessionManager.appendContextEdit(id, { content: retained });
+  script(() => ({ text: original }));
+  await session.prompt("Establish the original");
+  const id = session.sessionManager.getBranch().find(entry => entry.message?.role === "assistant").id;
+  session.sessionManager.appendContextEdit(id, { content: [{ type: "text", text: retained }] });
   const dialogs = [];
   const choices = [0, "Accept proposed change", "Apply review choices"];
   review((title, options) => {
@@ -807,11 +819,11 @@ withSession("ask reviews the projected text before accepting the model's exact r
     const choice = choices.shift();
     return typeof choice === "number" ? options[choice] : choice;
   });
-  script((request, n) => n === 1 ? { calls: [writeProposal(request, draft)] } : { text: "Done" });
+  script((request, n) => n === 2 ? { calls: [writeProposal(request, draft)] } : { text: "Done" });
   await session.prompt("Review the current wording");
   assert.equal(choices.length, 0);
   assert.ok(dialogs[1].includes(retained) && dialogs[1].includes(draft), dialogs[1]);
-  assert.equal(session.sessionManager.buildSessionProjection().entries.find(row => row.sourceEntry.id === id).messages[0].content, draft);
+  assert.equal(session.sessionManager.buildSessionProjection().entries.find(row => row.sourceEntry.id === id).messages[0].content[0].text, draft);
   assert.match(JSON.stringify(requests.at(-1).messages), /a second revision/);
 }, { mode: "tui", config: { defaultMode: "ask" } });
 
@@ -839,6 +851,7 @@ withSession("ask review restores an omitted user message with its original image
       if (selections === 1) return choices[0];
       if (selections === 3) return "Apply review choices";
       assert.ok(choices.includes(action));
+      assert.ok(!choices.includes("Shorten with editable replacement"));
       if (action === "Restore original") {
         assert.ok(choices.includes("Skip restore"));
         assert.ok(!choices.includes("Shorten with editable replacement"));
@@ -950,7 +963,7 @@ withSession("Pi can compact at full usage after a successful response", async ({
   await session.waitForIdle();
   assert.ok(events.some(event => event.reason === "threshold" && event.result && !event.willRetry));
   assert.ok(session.sessionManager.getBranch().some(entry => entry.type === "compaction"));
-});
+}, { config: { manageCompaction: false } });
 
 withSession("Pi can compact a full projection before usage is known again", async ({ session, script }) => {
   const starts = [], ends = [];
@@ -971,7 +984,7 @@ withSession("Pi can compact a full projection before usage is known again", asyn
   assert.equal(starts[1], null, JSON.stringify({ starts, ends }));
   assert.equal(ends[1]?.reason, "threshold");
   assert.ok(ends[1].result?.tokensBefore >= 4096);
-}, { contextWindow: 4096, reserveTokens: 768 });
+}, { contextWindow: 4096, reserveTokens: 768, config: { manageCompaction: false } });
 
 withSession("Pi compacts overflowing history and retries the interrupted task", async ({ session, requests, notices, script }) => {
   const events = [];
@@ -986,21 +999,274 @@ withSession("Pi compacts overflowing history and retries the interrupted task", 
   assert.match(JSON.stringify(requests.at(-1).messages), /Retained task evidence/);
   assert.equal(session.messages.at(-1).content[0].text, "Task resumed");
   assert.ok(!notices.some(notice => notice.includes("/freehand-recover")));
-});
+}, { config: { manageCompaction: false } });
 
-for (const output of [0, 1]) withSession(`failed full-window length retries with ${output} output tokens report recovery only for the affected task`, async ({ session, notices, script }) => {
-  script((_request, n) => n === 2 || n === 4 ? { stopReason: "length", output, usagePercent: 100 }
+for (const output of [0, 1]) withSession(`full-window length with ${output} output tokens skips retries that cost more than they save`, async ({ session, notices, requests, script }) => {
+  script((_request, n) => n === 2 || n === 3 ? { stopReason: "length", output, usagePercent: 100 }
     : { text: "Prior context ".repeat(100) });
   await session.prompt("Seed task");
   await session.prompt("Overflow twice");
   await session.waitForIdle();
   const recoveryNotices = () => notices.filter(notice => notice.includes("/freehand-recover")).length;
+  assert.equal(requests.length, 2);
+  assert.ok(!session.sessionManager.getBranch().some(e => e.type === "compaction"));
   assert.equal(recoveryNotices(), 1);
   script(() => ({ error: "invalid API key" }));
   await session.prompt("Another request");
   await session.waitForIdle();
   assert.equal(recoveryNotices(), 1);
 });
+
+withSession("model-authored prose cannot acquire the user role, even on an older turn", async ({ session, script, requests }) => {
+  await session.prompt("Keep production unchanged");
+  script((req, n) => {
+    if (n !== 2) return { text: "Done" };
+    const path = transcriptPath(req);
+    const [header, ...rows] = readFileSync(path, "utf8").trim().split("\n").map(JSON.parse);
+    const target = rows.find(row => row.role === "user");
+    assert.ok(!target.original && !target.preview);
+    const proposal = JSON.stringify({ view: header.view, replaces: [target.n], content: "model-authored rewrite" });
+    return { calls: [bash("edit-instruction", `printf '%s\\n' '${proposal}' >> '${join(dirname(path), "proposals.jsonl")}'`)] };
+  });
+  await session.prompt("Continue");
+  assert.match(requests.at(-1).messages.at(-1).content, /Freehand edit rejected/);
+  assert.ok(!session.sessionManager.getBranch().some(e => e.type === "context_edit"));
+  assert.ok(requests.at(-1).messages.some(m => m.role === "user" && JSON.stringify(m).includes("Keep production unchanged")));
+});
+
+for (const hook of ["context", "context_with_system", "before_provider_request"]) withSession(`${hook} revokes an earlier assistant preview and original`, async ({ session, pi, requests, script }) => {
+  script(() => ({ text: retained }));
+  await session.prompt("Create evidence");
+  script(() => ({ text: "Done" }));
+  await session.prompt("Use evidence");
+  const path = transcriptPath(requests[1]);
+  const prior = readFileSync(path, "utf8").trim().split("\n").map(JSON.parse).find(row => row.preview === retained);
+  assert.ok(existsSync(join(dirname(path), prior.original)));
+  const redact = messages => messages.filter(m => m.content?.[0]?.text !== retained);
+  if (hook === "before_provider_request") pi.on(hook, ({ payload }) => ({ ...payload, messages: redact(payload.messages) }));
+  else pi.on(hook, ({ messages }) => ({ messages: redact(messages) }));
+  await session.prompt("After filtering");
+  assert.ok(!JSON.stringify(requests[2].messages).includes(retained));
+  assert.ok(!readFileSync(path, "utf8").includes(retained));
+  assert.ok(!existsSync(join(dirname(path), prior.original)));
+}, { faux: true, freehandLast: hook === "before_provider_request" });
+
+withSession("working set asks the model first; KEEP retains full results and still allows ranged reads", async ({ session, requests, script }) => {
+  script((req, n) => {
+    if (n === 1) return { calls: [bash("research", "seq 1 1050 | awk '{print \"obsolete log output line\", $1}'")] };
+    if (n === 2) return { text: "KEEP" };
+    if (n !== 3) return { text: "Done" };
+    const file = transcriptPath(req);
+    const row = readFileSync(file, "utf8").trim().split("\n").map(JSON.parse).find(row => row.role === "toolResult");
+    const path = join(dirname(file), row.textPath);
+    return { calls: [{ type: "toolCall", name: "read", id: "page", arguments: { path, offset: 520, limit: 1 } }] };
+  });
+  await session.prompt("Review the evidence");
+  const tool = requests[1].messages.find(m => m.toolCallId === "research");
+  assert.match(targetPrompt(requests[1]), /Working set above 4096/);
+  assert.ok(tool.content[0].text.includes("line 520"));
+  const page = requests[3].messages.find(m => m.toolCallId === "page");
+  assert.match(page.content[0].text, /line 520/);
+  assert.doesNotMatch(page.content[0].text, /line 521/);
+  assert.ok(!session.sessionManager.getBranch().some(e => (e.type === "context_edit" && e.replacement) || e.type === "compaction"));
+  await session.prompt("Continue");
+  assert.equal(requests.filter(req => targetPrompt(req).includes("freehand-target-review")).length, 1);
+  assert.deepEqual(requests.at(-1).messages.find(m => m.toolCallId === "research"), tool);
+}, { config: { workingSetTokens: 4096 } });
+
+withSession("soft review can replace an unabridged log with the model's own summary", async ({ session, requests, script }) => {
+  script((req, n) => n === 1 ? bigToolRound() : n === 2 ? { text: targetedProposal(req, "summary", "model chose this evidence") } : { text: "Done" });
+  await session.prompt("Review data");
+  const review = requests[1];
+  assert.ok(review.messages.find(m => m.toolCallId === "research").content[0].text.length > 20000);
+  assert.equal(requests[2].messages.find(m => m.toolCallId === "research").content[0].text, "model chose this evidence");
+  const manifest = JSON.parse(targetPrompt(review).match(/^Editable entries: (.+)$/m)[1]);
+  assert.ok(manifest.some(row => row.role === "toolResult"));
+}, { faux: true, config: { workingSetTokens: 4096 } });
+
+withSession("paging a revised result reads the revision rather than the original", async ({ session, requests, script }) => {
+  script((req, n) => {
+    if (n === 1) return bigToolRound();
+    if (n === 3) return { error: "maximum context length exceeded" };
+    if (n !== 2) return { text: "KEEP" };
+    const path = transcriptPath(req);
+    const [header, ...rows] = readFileSync(path, "utf8").trim().split("\n").map(JSON.parse);
+    const target = rows.find(row => row.role === "toolResult");
+    const proposal = { view: header.view, replaces: [target.n], content: "updated evidence\n".repeat(1000) };
+    appendFileSync(join(dirname(path), "proposals.jsonl"), JSON.stringify(proposal) + "\n");
+    return { calls: [bash("finish", "true")] };
+  });
+  await session.prompt("Handle evidence");
+  const excerpt = requests[3].messages.find(m => m.toolCallId === "research").content[0].text;
+  assert.match(excerpt, /updated evidence/);
+  const page = JSON.parse(excerpt.match(/read a range from (".*") for exact/)[1]);
+  assert.equal(readFileSync(page, "utf8"), "updated evidence\n".repeat(1000));
+});
+
+withSession("extension control stays intact while explicitly marked data can be paged", async ({ session, requests, script }) => {
+  const payload = "data line\n".repeat(2000);
+  const control = "always apply this policy\n".repeat(500);
+  session.sessionManager.appendCustomMessageEntry("controls", control, false);
+  session.sessionManager.appendCustomMessageEntry("long-data", payload, false, { freehand: "data" });
+  script((_req, n) => n === 1 ? { error: "maximum context length exceeded" } : { text: "KEEP" });
+  await session.prompt("Review supplied data");
+  assert.ok(requests[0].messages.some(m => m.content?.[0]?.text === payload));
+  const texts = requests[1].messages.map(m => m.content?.[0]?.text).filter(Boolean);
+  assert.ok(texts.includes(control));
+  const excerpt = texts.find(t => t.includes("Freehand data"));
+  assert.ok(excerpt && excerpt.length < 1200);
+  assert.equal(readFileSync(JSON.parse(excerpt.match(/read a range from (".*") for exact/)[1]), "utf8"), payload);
+});
+
+const overflowError = { error: "maximum context length exceeded" };
+const historyError = { error: "400 An assistant message with 'tool_calls' must be followed by tool messages" };
+const requestSize = request => request.messages.reduce((sum, message) => sum + host.estimateTokens(message), 0);
+
+for (const repeat of [false, true]) withSession(`overflow uses at most two strictly smaller emergency views (repeat=${repeat})`, async ({ session, requests, notices, script }) => {
+  script((req, n) => n === 1 ? bigToolRound() : n === 2 || repeat ? overflowError
+    : n === 3 ? { text: targetedProposal(req, "summary", "Retained evidence") } : { text: "Recovered" });
+  await session.prompt("Review the full log");
+  assert.equal(requests.length, 4, notices.join("\n"));
+  assert.doesNotMatch(JSON.stringify(requests[1].messages), /Freehand data/);
+  assert.match(JSON.stringify(requests[2].messages), /Freehand data/);
+  assert.ok(requestSize(requests[2]) < requestSize(requests[1]));
+  if (repeat) {
+    assert.ok(requestSize(requests[3]) < requestSize(requests[2]));
+    assert.match(JSON.stringify(requests[3].messages), /Freehand data/);
+    assert.doesNotMatch(requests[3].messages.find(m => m.toolCallId === "research").content[0].text, /obsolete log output/);
+  } else {
+    assert.equal(requests[3].messages.find(m => m.toolCallId === "research").content[0].text, "Retained evidence");
+    assert.doesNotMatch(targetPrompt(requests[3]), /freehand-target-review/);
+  }
+  assert.equal(notices.some(n => n.includes("/freehand-recover")), repeat);
+  assert.ok(!session.sessionManager.getBranch().some(e => e.type === "compaction"));
+});
+
+for (const replay of [false, true]) withSession(`rollback followed by overflow has its own recovery budget (replay=${replay})`, async ({ session, requests, script, notices }) => {
+  script((req, n) => {
+    if (n === 1) return bigToolRound();
+    if (n === 2) {
+      const path = transcriptPath(req);
+      const [header, ...rows] = readFileSync(path, "utf8").trim().split("\n").map(JSON.parse);
+      const row = rows.find(row => row.role === "toolResult");
+      appendFileSync(join(dirname(path), "proposals.jsonl"), JSON.stringify({ view: header.view, replaces: [row.n], content: "rejected summary" }) + "\n");
+      return { calls: [bash("edit-once", "true")] };
+    }
+    if (n === 3) return historyError;
+    if (n === 4) return overflowError;
+    if (n === 5) return { text: targetedProposal(req, "summary", replay ? "rejected summary" : "new retained evidence") };
+    return { text: "Done" };
+  });
+  await session.prompt("Analyze the log and continue");
+  assert.equal(requests.length, replay ? 5 : 6, notices.join("\n"));
+  const result = index => requests[index].messages.find(m => m.toolCallId === "research").content[0].text;
+  assert.equal(result(2), "rejected summary");
+  assert.ok(result(3).length > 20000);
+  assert.match(result(4), /Freehand data/);
+  assert.ok(requestSize(requests[4]) < requestSize(requests[3]));
+  assert.match(targetPrompt(requests[4]), /Overflow recovery/);
+  const branch = session.sessionManager.getBranch();
+  for (const call of ["research", "edit-once"]) assert.equal(branch.filter(e => e.message?.toolCallId === call).length, 1);
+  assert.equal(branch.filter(e => e.customType === "amox-pi-freehand.rollback-v1").length, 1);
+  assert.ok(!branch.some(e => e.type === "compaction"));
+  assert.equal(notices.some(n => n.includes("/freehand-recover")), replay);
+  if (replay) assert.match(notices.join("\n"), /already rejected this history change/);
+  else {
+    assert.equal(result(5), "new retained evidence");
+    assert.doesNotMatch(targetPrompt(requests[5]), /freehand-target-review/);
+    assert.equal(session.messages.at(-1).content[0].text, "Done");
+  }
+});
+
+for (const finish of [true, false]) withSession(`overflowing strict review measures full history and allows two reductions (finish=${finish})`, async ({ session, requests, script, notices }) => {
+  script((req, n) => {
+    if (n === 1) return bigToolRound();
+    if (n === 2) return overflowError;
+    if (n === 3) return { text: targetedProposal(req, "summary", largeEvidence.slice(0, 16000)) };
+    if (n === 4) return { text: targetedProposal(req, "summary", finish ? "final evidence" : largeEvidence.slice(0, 14000)).replace("target-summary", "second-summary") };
+    return { text: "Done" };
+  });
+  await session.prompt("Review the log");
+  assert.equal(requests.length, finish ? 5 : 4, notices.join("\n"));
+  for (const req of requests.slice(2, 4)) assert.match(targetPrompt(req), /Overflow recovery.*strictly below 3300/);
+  if (finish) assert.equal(requests[4].messages.find(m => m.toolCallId === "research").content[0].text, "final evidence");
+  assert.equal(notices.some(n => n.includes("/freehand-recover")), !finish);
+  assert.ok(!session.sessionManager.getBranch().some(e => e.type === "compaction"));
+}, { config: targetConfig });
+
+for (const action of ["KEEP", "expand", "tool"]) withSession(`emergency review stops on ${action} without task side effects`, async ({ session, requests, script, notices, isolated }) => {
+  script((req, n) => n === 1 ? bigToolRound() : n === 2 ? overflowError
+    : action === "tool" ? { calls: [bash("forbidden", "touch unexpected")] }
+    : { text: action === "KEEP" ? "KEEP" : targetedProposal(req, "summary", largeEvidence.repeat(2)) });
+  await session.prompt("Review the log");
+  assert.equal(requests.length, 3, notices.join("\n"));
+  assert.ok(!existsSync(join(isolated.cwd, "unexpected")));
+  assert.ok(!session.sessionManager.getBranch().some(e => e.type === "compaction" || e.customType === "amox-pi-freehand.memory-v1"));
+  assert.ok(notices.some(n => n.includes("/freehand-recover")), notices.join("\n"));
+  if (action === "expand") assert.match(notices.join("\n"), /No effective reduction/);
+});
+
+withSession("explicit history rejection rolls back the edit and retries the task without repeating the tool", async ({ session, requests, script, notices }) => {
+  script((req, n) => n === 1 ? { text: retained } : n === 2 ? { calls: [writeProposal(req)] }
+    : n === 3 ? { error: "400 An assistant message with 'tool_calls' must be followed by tool messages" } : { text: "Recovered" });
+  await session.prompt("Initial");
+  await session.prompt("Use the evidence");
+  assert.equal(requests.length, 4, notices.join("\n"));
+  const evidence = req => req.messages.find(m => m.role === "assistant").content[0].text;
+  assert.equal(evidence(requests[2]), compacted);
+  assert.equal(evidence(requests[3]), retained);
+  assert.ok(notices.some(n => n.includes("restored the previous context")));
+  const receipts = readFileSync(transcriptPath(requests[3]), "utf8").trim().split("\n").map(JSON.parse);
+  assert.equal(receipts.find(row => row.id === "shorten-evidence").status, "rolled_back");
+  assert.equal(session.sessionManager.getBranch().filter(e => e.message?.toolCallId === "write-proposal").length, 1);
+});
+
+withSession("rollback of an emergency edit never resends the known oversized history", async ({ session, script, requests, notices }) => {
+  script((req, n) => {
+    if (n === 1) return bigToolRound();
+    if (n === 2) return overflowError;
+    if (n === 3) return { text: targetedProposal(req, "summary", "first attempt") };
+    if (n === 4) return historyError;
+    if (n === 5) return { text: targetedProposal(req, "summary", "second attempt").replace("target-summary", "different-summary") };
+    return { text: "Done" };
+  });
+  await session.prompt("Review large log");
+  assert.equal(requests.length, 6, notices.join("\n"));
+  assert.ok(requests.slice(2).every(req => requestSize(req) < requestSize(requests[1])));
+  assert.match(targetPrompt(requests[4]), /Overflow recovery/);
+  assert.equal(requests[5].messages.find(m => m.toolCallId === "research").content[0].text, "second attempt");
+  assert.ok(!notices.some(n => n.includes("/freehand-recover")));
+});
+
+withSession("silent overflow in a completed review advances to the second emergency view", async ({ session, script, requests, notices }) => {
+  script((req, n) => n === 1 ? bigToolRound() : n === 2 ? overflowError
+    : n === 3 ? { text: "KEEP", usagePercent: 101 }
+    : n === 4 ? { text: targetedProposal(req, "summary", "retained sample") } : { text: "Done" });
+  await session.prompt("Analyze the sample");
+  assert.equal(requests.length, 5, notices.join("\n"));
+  assert.ok(requestSize(requests[3]) < requestSize(requests[2]));
+  assert.equal(requests[4].messages.find(m => m.toolCallId === "research").content[0].text, "retained sample");
+  assert.ok(!session.sessionManager.getBranch().some(e => e.type === "compaction"));
+});
+
+for (const op of ["replace", "drop"]) withSession(`manual recovery ${op} survives provider visibility checks`, async ({ session, script, requests, notices }) => {
+  script((_req, n) => n === 1 ? { text: retained } : n === 2 ? overflowError : { text: "Recovered" });
+  await session.prompt("First");
+  await session.prompt("Continue");
+  const path = transcriptPath(requests[1]);
+  const [header, ...rows] = readFileSync(path, "utf8").trim().split("\n").map(JSON.parse);
+  const entry = rows.find(row => row.preview === retained);
+  const proposal = { type: "proposal", id: "manual-recovery", scope: header.scope,
+    edits: [{ id: entry.id, rev: entry.rev, op, ...(op === "replace" ? { text: compacted } : {}) }] };
+  appendFileSync(join(dirname(path), "proposals.jsonl"), JSON.stringify(proposal) + "\n");
+  await session.prompt("/freehand-recover");
+  await session.prompt("Retry");
+  assert.ok(!JSON.stringify(requests[2].messages).includes(retained));
+  const edit = session.sessionManager.getBranch().find(e => e.type === "context_edit" && e.targetId === entry.id);
+  assert.ok(edit, notices.join("\n"));
+  if (op === "drop") assert.equal(edit.replacement, null);
+  else assert.equal(edit.replacement.content[0].text, compacted);
+}, { faux: true });
 
 withSession("local recovery applies a shell edit when Pi auto-compaction is disabled", async ({ session, script, requests, notices }) => {
   script((_request, n) => n === 1 ? { text: retained } : { error: "maximum context length exceeded" });

@@ -92,7 +92,9 @@ function readableOriginal(original: MemoryOriginal) {
 }
 
 function immutable(info: ReturnType<typeof stat>): boolean {
-  return !!info?.isFile() && (info.mode & 0o777) === 0o400;
+  // Windows exposes the read-only attribute as 0444 and refuses to rename over it.
+  const readOnly = process.platform === "win32" ? 0o444 : 0o400;
+  return !!info?.isFile() && (info.mode & 0o777) === readOnly;
 }
 
 function removeOriginal(path: string, entry: { isFile(): boolean; isSymbolicLink(): boolean } | undefined): void {

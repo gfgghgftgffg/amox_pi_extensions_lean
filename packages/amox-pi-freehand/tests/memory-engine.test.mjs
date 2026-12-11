@@ -417,8 +417,10 @@ test("allowlisted originals are readable, shared across branches, and withdrawn 
   assert.equal(readFileSync(textPath, "utf8"), "first line\nsecond line\n");
   assert.doesNotMatch(readFileSync(callPath, "utf8"), /secret/);
   assert.doesNotMatch(readFileSync(outputPath, "utf8"), /secret|YWJj/);
-  assert.equal(statSync(outputPath).mode & 0o777, 0o400);
+  const original = statSync(outputPath);
+  assert.equal(original.mode & 0o777, process.platform === "win32" ? 0o444 : 0o400);
   assert.equal(memory.sync(session, options).rangeView, view.rangeView);
+  assert.equal(statSync(outputPath).ino, original.ino, "a refresh must reuse the read-only original");
   write(view, proposal(view, "edit-filtered", edit(view, filtered, "drop")));
   assert.match(memory.sync(session, options).receipts.at(-1).reason, /protected/);
   session.branch(output);

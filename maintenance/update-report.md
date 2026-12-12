@@ -3,7 +3,8 @@
 Base: 80d21dfaeddecf33c389e83078a7fdbcb442823e
 Release after verified merge: @gfgghgftgffg/pi-goal-x-lean@0.1.13
 Release after human merge: @gfgghgftgffg/amox-pi-freehand@0.2.1
-Release after human merge: @gfgghgftgffg/pi-task-router-lean@0.1.2, @gfgghgftgffg/amox-high-level@0.1.6
+Release after human merge: @gfgghgftgffg/pi-task-router-lean@0.1.2
+Release after human merge: @gfgghgftgffg/amox-high-level@0.1.6
 
 <!-- amox-release-summary:@gfgghgftgffg/pi-task-router-lean@0.1.2:start -->
 - Result checks now read only new entries as a session grows and rebuild saved route checks when you switch branches or rewind.

@@ -153,9 +153,13 @@ test('loads bundled defaults and accepts custom roles in the personal file', t =
   const local = fixture(t);
   const bundled = loadSnapshot(local.dir);
   assert.equal(bundled.filename, path.join(ROOT, 'routing.toml'));
+  assert.match(bundled.prompt, /^Use task_router when parallel execution/);
   assert.equal(bundled.roles.size, 5);
   assert.equal(bundled.candidates.size, 11);
-  assert.equal(bundled.candidates.get('coding:default').provider, 'sub2api-mixed');
+  for (const id of ['coding:default', 'coding:mechanical', 'search:default', 'verify:default', 'general:default']) {
+    const { provider, model, thinking } = bundled.candidates.get(id);
+    assert.deepEqual([provider, model, thinking], ['sub2api-gpt-only', 'gpt-6.3-astra', 'low'], id);
+  }
   for (const [name, role] of bundled.roles) {
     assert.equal(role.template, name);
     assert(role.description);
@@ -169,9 +173,22 @@ test('loads bundled defaults and accepts custom roles in the personal file', t =
   local.writeConfig(original + '\n' + configured);
   const custom = loadSnapshot(local.dir);
   assert.equal(custom.filename, local.filename);
+  assert.equal(custom.prompt, bundled.prompt);
   assert.equal(custom.roles.get('audit').template, 'verify');
   assert.match(custom.roles.get('audit').instructions, /Audit with independent evidence\./);
   assert.equal(custom.candidates.get('audit:more').when, 'Same model, different thinking | exact');
+});
+
+test('help describes the interface without reintroducing routing policy', async t => {
+  const local = fixture(t);
+  local.writeConfig('prompt = ""\n' + original);
+  const { start, execute } = simulatedHost(local);
+  start();
+  for (const input of ['choices', 'guide']) {
+    const response = await execute({ op: 'help', input });
+    assert.match(response.content[0].text, /choices/);
+    assert.doesNotMatch(response.content[0].text, /task requirements, complexity, and risk|when independent validation adds value/i);
+  }
 });
 
 test('reasoning choices report the live parent and both configured tiers', async t => {
@@ -193,6 +210,7 @@ test('reasoning choices report the live parent and both configured tiers', async
 test('reports source filename and field for malformed or invalid personal config without falling back', t => {
   const local = fixture(t);
   const cases = [
+    ['prompt = false\n' + original, /prompt: expected a string/],
     [original + '\n[broken', /Invalid TOML document: incomplete key-value/],
     [original + '\n' + configured.replace('[roles.audit]', '[roles.audit]\ndescription = "First\\nSecond"'), /roles\.audit\.description/],
     [original + '\n' + configured.replace('template = "verify"', 'template = "unreviewed"'), /roles\.audit\.template/],

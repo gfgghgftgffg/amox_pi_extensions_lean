@@ -89,8 +89,9 @@ function resolveRoleCandidates(value, label) {
 
 export function loadConfig(filename) {
   const config = parse(readFileSync(filename, 'utf8').replace(/^\uFEFF/, ''));
-  fields(config, ['max_concurrent', 'max_coding_repairs', 'templates', 'roles'], 'routing');
-  const { max_concurrent = 30, max_coding_repairs = 5, templates = {}, roles } = config;
+  fields(config, ['max_concurrent', 'max_coding_repairs', 'prompt', 'templates', 'roles'], 'routing');
+  const { max_concurrent = 30, max_coding_repairs = 5, prompt, templates = {}, roles } = config;
+  assert(prompt === undefined || typeof prompt === 'string', 'prompt: expected a string');
   assert(Number.isInteger(max_concurrent) && max_concurrent >= 1 && max_concurrent <= 32, 'max_concurrent must be 1..32');
   assert(Number.isInteger(max_coding_repairs) && max_coding_repairs >= 0 && max_coding_repairs <= 5, 'max_coding_repairs must be 0..5');
   fields(templates, null, 'templates');
@@ -118,7 +119,7 @@ export function loadConfig(filename) {
     assert((value.instructions === undefined && builtIn) || typeof value.instructions === 'string' && value.instructions.trim(),
       label + '.instructions: expected a non-empty string');
   }
-  return { max_concurrent, max_coding_repairs, roles, templates, candidates };
+  return { max_concurrent, max_coding_repairs, prompt: prompt?.trim(), roles, templates, candidates };
 }
 
 export function readPiRuntimeSettings(home, cwd) {

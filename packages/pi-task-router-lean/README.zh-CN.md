@@ -35,6 +35,8 @@
 
 ## 配置
 
+在 `routing.toml` 第一个表之前设置顶层 `prompt`，可完整替换父模型的路由提示词。支持单行或多行 TOML 字符串。省略时使用随包默认值，设为 `prompt = ""` 时保留工具并关闭提示词。保存后执行 `/reload` 即可生效。角色指令和工具权限不受影响。
+
 可以在 `[roles.<名称>]` 中添加单行 `description`，帮助父 Agent 选择角色。角色表还配置默认候选（`provider`、`model`、`effort`、`when`）、`instructions` 和 `template`，可用 `options` 添加其他档位。省略 `provider` 时继承当前父会话的 provider。
 
 内置模板为 `coding`、`search`、`verify`、`reasoning` 和 `general`。可在个人 TOML 中用 `[templates.<名称>]` 定义自定义工具白名单（支持 Pi 工具名和 `ext:扩展短名/工具名`）。定义同名表会完整替换内置模板，删除同名表即可恢复默认清单。

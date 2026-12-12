@@ -35,6 +35,8 @@ Route Pi subagents by role, model, thinking level (`effort`), and tool allowlist
 
 ## Configuration
 
+Set `prompt` at the top of `routing.toml`, before the first table, to replace the parent agent’s routing guidance. It accepts a single-line or multiline TOML string. Omit it to use the bundled guidance or set `prompt = ""` to keep the tool without the guidance. Run `/reload` to apply changes. Role instructions and tool permissions are unaffected.
+
 Set an optional one-line `description` in `[roles.<name>]` to help the parent select a role. The role table also sets the default candidate (`provider`, `model`, `effort`, `when`), `instructions`, and `template`, with optional `options` for extra tiers. Omitting `provider` inherits the parent session's current provider.
 
 Built-in templates are `coding`, `search`, `verify`, `reasoning`, and `general`. Define custom tool allowlists under `[templates.<name>]` using Pi tool names or `ext:<extension-short-name>/<tool-name>`. Defining a template with a built-in name replaces its tool list; removing that table restores the default.

@@ -6,15 +6,11 @@ disable-model-invocation: true
 
 # Task Router
 
-Use `task_router` to delegate self-contained tasks to configured candidates. The parent owns task tracking and integration.
+The parent owns task tracking and integration.
 
 Call `task_router({ op: "choices", role })` when you know the role. Omit `role` to discover roles and read their descriptions when available. Each role lists full candidate IDs and `when` hints. `choices` accepts `role` only. `provider: null` inherits the active parent provider at launch.
 
-Choose roles and candidates based on task requirements, complexity, and risk.
-
-- `search` locates, traces, and compares sources without editing files.
-- `reasoning` analyzes difficult problems, evaluates alternatives, and offers independent judgment. Query `choices` for `reasoning` and match the returned `parent.model` and `parent.thinking` to the candidate hints.
-- `general` handles separable, non-specialist tasks, including writing and synthesis from supplied material. `coding` handles implementation and refactoring.
+For `reasoning`, `choices` also reports `parent.model` and `parent.thinking`.
 
 Launch direct runs with `op: "run"`, top-level `candidate` (full ID), and top-level `task` (cold-start brief).
 
@@ -28,7 +24,7 @@ Direct `run` accepts an optional JSON string `input` with `background`, `isolati
 
 ## Acceptance and repair
 
-Check results against the original acceptance criteria. When independent validation adds value, use a fresh `verify` child. Supply the original requirements, baseline, actual diff location, and checks. Ask for `PASS`, `FAIL`, or `INCOMPLETE` with evidence.
+Check results against the original acceptance criteria. For an independent `verify` run, supply the original requirements, baseline, actual diff location, and checks. Ask for `PASS`, `FAIL`, or `INCOMPLETE` with evidence.
 
 Send concrete failures back to the original live coder child, then recheck the affected requirements. Keep the same work unit and count each repair against `max_coding_repairs` across execution modes. Report unresolved failures when the limit is reached.
 

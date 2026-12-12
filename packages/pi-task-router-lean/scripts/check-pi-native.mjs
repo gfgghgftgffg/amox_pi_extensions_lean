@@ -200,11 +200,12 @@ try {
   const first = requests[0].body;
   const declaration = first.tools.find(tool => tool.function.name === 'task_router');
   assert(declaration, 'Router should be declared in the first ordinary request');
-  const system = JSON.stringify(first.messages.filter(message => ['system', 'developer'].includes(message.role)));
+  const systemText = body => JSON.stringify(body.messages.filter(message => ['system', 'developer'].includes(message.role)));
+  const system = systemText(first);
   assert.deepEqual(Object.keys(declaration.function.parameters.properties).sort(), ['candidate', 'input', 'op', 'role', 'task']);
-  assert.match(system, /Use task_router to delegate self-contained tasks/);
-  assert.match(system, /task requirements, complexity, and risk/);
-  assert.match(system, /Use reasoning for difficult problems or independent judgment/);
+  assert.match(system, /Use task_router when parallel execution, context isolation/);
+  assert.match(system, /Delegate self-contained tasks with clear outcomes and constraints/);
+  assert.match(system, /Use reasoning for difficult problems and consequential decisions/);
   assert.match(system, /Use verify when independent validation adds value/);
   assert.match(system, /Query choices by role/);
   assert.match(system, /its workflow needs an explicit request/);
@@ -546,6 +547,22 @@ return pipeline(['target'],
     requests.slice(stageStart).find(request => !request.child).body.tools, first.tools,
   );
   const customRun = task => prompt('Run a custom docs child.', { op: 'run', candidate: customCandidate, task, input: '{"background":false}' });
+
+  // Observe the actual parent prompt after reload without changing the tool declaration.
+  for (const [config, expected] of [
+    ["prompt = '''\nCUSTOM ROUTER RULE\nSecond line.\n'''\n", 'custom'],
+    ['prompt = ""\n', 'disabled'],
+    ['', 'default'],
+  ]) {
+    write('routing.toml', config + beforeCustom);
+    await reload();
+    const choices = await prompt('Check routing guidance.', { op: 'choices' });
+    assert.equal(choices.isError, false);
+    compareParentTools();
+    const current = systemText(requests[stageStart].body);
+    assert.equal(current.includes('CUSTOM ROUTER RULE\\nSecond line.'), expected === 'custom');
+    assert.equal(current.includes('Use task_router when parallel execution'), expected === 'default');
+  }
 
   write('routing.toml', beforeCustom + customRole + editTemplate);
   await reload();

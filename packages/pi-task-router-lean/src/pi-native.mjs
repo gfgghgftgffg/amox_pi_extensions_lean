@@ -27,9 +27,6 @@ export const definition = {
   name: TOOL,
   label: 'Task Router',
   description: "Discover routed roles, run routed subagents or workflows, or read help.",
-  promptGuidelines: [
-    "Use task_router to delegate self-contained tasks. Choose roles and candidates based on task requirements, complexity, and risk. Use reasoning for difficult problems or independent judgment. Use verify when independent validation adds value. Query choices by role. See help for workflows.",
-  ],
   parameters: {
     type: 'object',
     properties: {
@@ -71,7 +68,13 @@ export function loadSnapshot(agentDir) {
       if (!PI_THINKING.includes(effort)) throw new Error(`${field}.effort: unsupported Pi thinking level '${effort}'`);
       return [candidate, { id: candidate, role, model, thinking: effort, provider: provider ?? null, when: when ?? null }];
     }));
-    return { filename, roles, candidates, templates: templatePolicies(raw.templates),
+    let prompt = raw.prompt;
+    if (prompt === undefined && filename !== example) {
+      filename = example;
+      prompt = loadConfig(example).prompt;
+      filename = config;
+    }
+    return { filename, prompt, roles, candidates, templates: templatePolicies(raw.templates),
       maxConcurrent: raw.max_concurrent, maxCodingRepairs: raw.max_coding_repairs };
   } catch (error) {
     return { error: `${filename}: ${error.message}` };
@@ -119,7 +122,7 @@ function coldBrief(role, instructions, task = '') {
 }
 
 const helpTopics = {
-  choices: "op: \"choices\" discovers configured roles and candidates. Accepts `role` only (do not pass `task`, `candidate`, or `input` filters).\n\n- Omit `role` to list available roles and their optional descriptions.\n- Pass `role` to list full candidate IDs, `when` hints, and provider info (`provider: null` inherits the active parent provider at launch).\n- Match candidates to task requirements, complexity, and risk. `search` locates and compares sources. `reasoning` evaluates alternatives and offers independent judgment. For `reasoning`, match `when` to the returned `parent.model` and `parent.thinking`.\n\nExamples:\n- task_router({ op: \"choices\" })\n- task_router({ op: \"choices\", role: \"search\" })",
+  choices: "op: \"choices\" discovers configured roles and candidates. Accepts `role` only (do not pass `task`, `candidate`, or `input` filters).\n\n- Omit `role` to list available roles and their optional descriptions.\n- Pass `role` to list full candidate IDs, `when` hints, and provider info (`provider: null` inherits the active parent provider at launch).\n- For `reasoning`, the response also includes `parent.model` and `parent.thinking`.\n\nExamples:\n- task_router({ op: \"choices\" })\n- task_router({ op: \"choices\", role: \"search\" })",
   run: "Pass candidate (full ID from choices) and task (self-contained brief with cwd/ref, scope, sources, constraints, acceptance checks and stop condition). Optional input JSON: background (boolean, default true), isolation (off or worktree), name (agent handle), max_turns (positive integer). Wait for completion and use subagent result with the run ID. Continue a live child with subagent run and resume in its input.",
   workflow: "Read `task_router({ op: \"help\", input: \"guide\" })` before authoring a workflow, and `subagent({ op: \"help\", input: \"workflow\" })` for native script syntax.\n\n- Use `op: \"workflow\"` when repeated steps, handoffs, and failure rules are known up front and batching or pipelining helps. Prefer direct `run` for exploration or changing scope. Ordinary `subagent` workflows are separate and require an explicit user request.\n- Pass a JSON string in `input`: `{ script | scriptPath | name, candidates, args?, resumeFromRunId? }`.\n  - `candidates`: full IDs of every candidate the script may call.\n  - `resumeFromRunId`: replay a settled workflow in the same session (omitted source, candidates, and args carry over).\n- Script rules: start with `export const meta = { name, description }`; call `routeAgent(candidateId, brief, opts?)` instead of routed `agent()`, composed with native `parallel` and `pipeline`.\n  - `opts`: `label`, `phase`, `isolation`, `gate`, `disallowedTools`, `schema`.\n  - Check `agentError(label)` when `routeAgent` returns `null`. For one-level nested saved workflows, call `workflow(name, args)` or `workflow({ scriptPath }, args)` and `const route = routeAgent.withAgent(agent)` for native phase grouping.\n- Tracking: wait for the workflow completion notification for results (do not call `subagent result` on workflow task IDs). Inspect routes and failed steps in `/agents → Workflows`. Workflow completion is separate from independent verification.",
 };
@@ -445,7 +448,7 @@ export function installRouter(pi, host) {
       runtimeSettings = readPiRuntimeSettings(host.getAgentDir(), ctx.cwd);
       activatedPackages = packages(ctx);
     } catch (error) { settingsError = error.message; }
-    pi.registerTool({ ...definition, execute });
+    pi.registerTool({ ...definition, promptGuidelines: snapshot.prompt ? [snapshot.prompt] : [], execute });
   });
   pi.on('resources_discover', () => child ? undefined : { skillPaths: [SKILL] });
   pi.on('before_agent_start', ({ systemPromptOptions }) => {

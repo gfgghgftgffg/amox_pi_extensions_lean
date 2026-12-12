@@ -28,6 +28,19 @@ fi
 
 编辑 agent 目录的 `routing.toml`，写入 Pi 注册表中的模型 ID 与档位。未创建该文件时，扩展使用随包示例。升级本地包保留个人文件。配置或包更新后，在当前父会话执行 `/reload`。下一条普通消息即可路由。Pi 的父模型仍由 `/model` 或 `--model` 选择。
 
+## 父模型提示词
+
+在个人 `routing.toml` 的第一个表之前添加顶层 `prompt`，保存后执行 `/reload`。下次请求使用新提示词。以下是多行自定义示例。
+
+```toml
+prompt = '''
+Use task_router for independent investigations.
+Query choices by role.
+'''
+```
+
+省略该字段时沿用随包 `routing.toml` 的默认文案。自定义文本完整替换默认文案。空字符串或全空白文本会关闭这条提示，工具、角色指令、候选和权限不变。
+
 ## 修改角色和候选
 
 角色的 `template` 可选择自定义模板或内置的 `coding`、`search`、`verify`、`reasoning`、`general`。同名内置角色可以省略 `template` 和 `instructions`，使用同名模板和仓库里的职责。新增逻辑角色需要显式写这两项。可选的单行 `description` 随不带 `role` 的 `choices` 返回，帮助父 Agent 选择角色。`instructions` 是发给子线程的职责，可用 TOML 多行字符串。`when` 是给父 Agent 选档的原始文本。每个角色的候选共享模板和职责。
@@ -80,7 +93,7 @@ effort = "medium"
 - `workflow`：运行路由版原生工作流。通过 JSON 字符串 `input` 提供 `script` / `scriptPath` / `name`、`candidates` 以及可选的 `args` / `resumeFromRunId`。适用于步骤、交接与失败规则可提前确定的批处理或流水线；探索或范围变动阶段优先直接 `run`。普通 `subagent` 工作流独立于此，需用户明确要求。
 - `help`：按需查看说明，`input` 为纯主题名：`choices`、`run`、`workflow` 或 `guide`（返回完整路由指南；也可手动执行 `/skill:task-routing` 加载）。
 
-按任务需求、复杂度和风险选择角色与候选。`search` 用于定位、追踪和比对来源。需要独立验收时可使用 `verify`。`reasoning` 用于分析复杂问题、权衡方案或提供独立判断。查询该角色的 `choices` 会返回 `parent.model` 和 `parent.thinking`。随包配置建议 GPT-6.3-Astra medium 及以上选 `reasoning:deep`（xhigh），其他情况选 `reasoning:default`（medium）。这由父会话按 `when` 选择，插件不会强制切换模型。
+按任务需求、复杂度和风险选择角色与候选。`search` 用于定位、追踪和比对来源。需要独立验收时可使用 `verify`。`reasoning` 用于分析复杂问题、权衡方案或提供独立判断。查询该角色的 `choices` 会返回 `parent.model` 和 `parent.thinking`。随包配置建议在复杂分析、诊断和方案权衡时选 `reasoning:default`（medium），遇到特别困难、交互关系微妙或不确定性高的问题时选 `reasoning:deep`（xhigh）。这由父会话按 `when` 选择，插件不会强制切换模型。
 
 ```js
 task_router({ op: "choices" })

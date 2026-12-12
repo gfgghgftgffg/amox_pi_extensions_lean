@@ -7,6 +7,7 @@ import {
 	type ExtensionAPI,
 	type ExtensionCommandContext,
 	type ExtensionContext,
+	type SessionBoundaryDraft,
 	type Theme,
 } from "@earendil-works/pi-coding-agent";
 import {
@@ -22,13 +23,11 @@ import {
 	visibleWidth,
 } from "@earendil-works/pi-tui";
 import {
-	type BranchEntryLike,
 	DEFAULT_SUMMARY_PROMPT,
 	buildSummaryPrompt,
-	type ChatMessage,
 	collectHighLevelHistory,
 	defaultConfig,
-	extractTurnExchange,
+	extractBranchExchange,
 	formatCardMeta,
 	frameLines,
 	HIGH_LEVEL_ENTRY,
@@ -264,37 +263,6 @@ function renderCard(card: HighLevelCard, options: Partial<EntryRenderOptions> | 
 	});
 }
 
-function sessionEntries(ctx: ExtensionContext, options: { all?: boolean; fromId?: string } = {}): BranchEntryLike[] {
-	const rawEntries = options.all
-		? ctx.sessionManager.getEntries()
-		: ctx.sessionManager.getBranch(options.fromId);
-	return rawEntries.map((entry) => {
-		if (entry.type === "message" && "content" in entry.message) {
-			const msg = entry.message as { role?: string; content?: unknown; stopReason?: string };
-			return {
-				id: "id" in entry && typeof entry.id === "string" ? entry.id : undefined,
-				type: entry.type,
-				message: {
-					id: "id" in entry && typeof entry.id === "string" ? entry.id : undefined,
-					role: msg.role,
-					content: msg.content,
-					stopReason: msg.stopReason,
-				},
-			};
-		}
-		return {
-			id: "id" in entry && typeof entry.id === "string" ? entry.id : undefined,
-			type: entry.type,
-			customType: "customType" in entry && typeof entry.customType === "string" ? entry.customType : undefined,
-			data: "data" in entry ? entry.data : undefined,
-		};
-	});
-}
-
-function branchMessages(entries: readonly BranchEntryLike[]): ChatMessage[] {
-	return entries.flatMap((entry) => (entry.type === "message" && entry.message ? [entry.message] : []));
-}
-
 function resolveModel(ctx: ExtensionContext, modelSpec: string | undefined) {
 	const active = ctx.model as (ModelLike & NonNullable<ExtensionContext["model"]>) | undefined;
 	const registry = ctx.modelRegistry as ExtensionContext["modelRegistry"] & {
@@ -490,6 +458,7 @@ export default function (pi: ExtensionAPI) {
 		ctx: ExtensionContext,
 		exchange: TurnExchange,
 		trigger: SummaryTrigger,
+		cfg?: HighLevelConfig,
 	): Promise<HighLevelCard | undefined> {
 		if (!exchange.answer.trim()) {
 			if (trigger !== "auto") ctx.ui.notify("High-level needs an answer to summarize", "warning");
@@ -500,7 +469,7 @@ export default function (pi: ExtensionAPI) {
 			return undefined;
 		}
 
-		const cfg = effectiveConfig();
+		cfg ??= effectiveConfig();
 		const prompt = loadConfig(ctx).prompt;
 		const model = resolveModel(ctx, cfg.model);
 		if (!model) {
@@ -594,6 +563,21 @@ export default function (pi: ExtensionAPI) {
 			summarizing = false;
 			syncStatus(ctx);
 		}
+	}
+
+	async function summarizeBoundary(
+		ctx: ExtensionContext,
+		entries: readonly SessionBoundaryDraft[],
+		trigger: SummaryTrigger | undefined,
+	) {
+		const cfg = effectiveConfig();
+		if (!trigger && cfg.mode === "manual") return;
+
+		const exchange = extractBranchExchange(ctx.sessionManager.getBranch());
+		if (!trigger && !shouldAutoSummarize(exchange.answer, cfg.auto, cfg.mode)) return;
+
+		const card = await summarizeExchange(ctx, exchange, trigger ?? "auto", cfg);
+		if (card) return { entries: [...entries, { type: "custom" as const, customType: HIGH_LEVEL_ENTRY, data: card }] };
 	}
 
 	function framedOverlay(theme: Theme, child: Container) {
@@ -699,7 +683,7 @@ export default function (pi: ExtensionAPI) {
 		}
 		let focused = focusTarget;
 		for (;;) {
-			const items = collectHighLevelHistory(sessionEntries(ctx, { all: true }));
+			const items = collectHighLevelHistory(ctx.sessionManager.getEntries());
 			const item = await pickHistoryItem(ctx, items, focused);
 			if (!item) return;
 			focused = item.card.targetEntryId;
@@ -720,7 +704,7 @@ export default function (pi: ExtensionAPI) {
 				return;
 			}
 
-			const exchange = extractTurnExchange(branchMessages(sessionEntries(ctx, { fromId: targetEntryId })));
+			const exchange = extractBranchExchange(ctx.sessionManager.getBranch(targetEntryId));
 			const card = await summarizeExchange(ctx, exchange, "manual");
 			if (card) pi.appendEntry<HighLevelCard>(HIGH_LEVEL_ENTRY, card);
 		}
@@ -740,8 +724,8 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	async function summarizeLatestOnBranch(ctx: ExtensionContext, trigger: SummaryTrigger): Promise<void> {
-		const entries = sessionEntries(ctx);
-		const exchange = extractTurnExchange(branchMessages(entries));
+		const entries = ctx.sessionManager.getBranch();
+		const exchange = extractBranchExchange(entries);
 		if (hasExistingCardForLatestReply(entries, HIGH_LEVEL_ENTRY)) {
 			if (exchange.targetEntryId) openHistory(ctx, exchange.targetEntryId);
 			else ctx.ui.notify("High-level summary already exists for the latest reply; use /hl-history to view it", "info");
@@ -773,7 +757,7 @@ export default function (pi: ExtensionAPI) {
 
 	function statusRows(ctx: ExtensionContext): DetailRow[] {
 		const cfg = effectiveConfig();
-		const cards = collectHighLevelHistory(sessionEntries(ctx, { all: true })).length;
+		const cards = collectHighLevelHistory(ctx.sessionManager.getEntries()).length;
 		const state = summarizing ? "Summarizing" : tracker.isArmed() ? "Armed" : "Ready";
 		return [
 			{ label: "State", value: state, tone: summarizing || tracker.isArmed() ? "accent" : "success" },
@@ -1147,26 +1131,19 @@ export default function (pi: ExtensionAPI) {
 		const hasTools =
 			(event.toolResults?.length ?? 0) > 0 || msg.stopReason === "toolUse" || hasToolCalls(msg.content);
 		const hasPending = (event.context?.pendingMessages?.length ?? 0) > 0;
+		const completed = event.outcome === "completed";
+		const willContinue = Boolean(event.continue);
 		const trigger = tracker.consumeAtTurnEnd({
-			completed: event.outcome === "completed",
+			completed,
 			hasToolCalls: hasTools,
-			willContinue: Boolean(event.continue),
+			willContinue,
 			hasPendingMessages: hasPending,
 		});
 		syncStatus(ctx);
 
-		const cfg = effectiveConfig();
-		const exchange = extractTurnExchange(branchMessages(sessionEntries(ctx)));
-		const effectiveTrigger =
-			trigger ??
-			(!hasTools && !event.continue && event.outcome === "completed" &&
-			(tracker.hasQueuedUserTurns() || hasPending) && shouldAutoSummarize(exchange.answer, cfg.auto, cfg.mode)
-				? "auto"
-				: undefined);
-		if (!effectiveTrigger) return;
-		const card = await summarizeExchange(ctx, exchange, effectiveTrigger);
-		if (!card) return;
-		return { entries: [...event.entries, { type: "custom" as const, customType: HIGH_LEVEL_ENTRY, data: card }] };
+		if (!completed || hasTools || willContinue) return;
+		if (!hasPending && !tracker.hasQueuedUserTurns()) return;
+		return summarizeBoundary(ctx, event.entries, trigger);
 	});
 
 	pi.on("agent_before_settle", async (event, ctx) => {
@@ -1179,13 +1156,7 @@ export default function (pi: ExtensionAPI) {
 		syncStatus(ctx);
 		if (event.outcome !== "completed" || event.continue || hasPending) return;
 
-		const exchange = extractTurnExchange(branchMessages(sessionEntries(ctx)));
-		const cfg = effectiveConfig();
-		const effectiveTrigger = trigger ?? (shouldAutoSummarize(exchange.answer, cfg.auto, cfg.mode) ? "auto" : undefined);
-		if (!effectiveTrigger) return;
-		const card = await summarizeExchange(ctx, exchange, effectiveTrigger);
-		if (!card) return;
-		return { entries: [...event.entries, { type: "custom" as const, customType: HIGH_LEVEL_ENTRY, data: card }] };
+		return summarizeBoundary(ctx, event.entries, trigger);
 	});
 
 	pi.on("agent_settled", (_event, ctx) => {

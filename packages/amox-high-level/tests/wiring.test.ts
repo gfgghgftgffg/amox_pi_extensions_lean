@@ -94,6 +94,7 @@ function context(
 	const notices: string[] = [];
 	const statuses: (string | undefined)[] = [];
 	const widgets: { key: string; content: unknown }[] = [];
+	let branchReads = 0;
 	const streamCalls: { model: { provider?: string; id: string }; prompt: string; options: Record<string, unknown> }[] = [];
 	const models = overrides.availableModels ?? [
 		{ provider: "anthropic", id: "claude-opus-4-6", authed: true },
@@ -151,6 +152,7 @@ function context(
 		isIdle: () => true,
 		sessionManager: {
 			getBranch: (fromId?: string) => {
+				branchReads += 1;
 				if (!fromId) return branch;
 				const index = branch.findIndex((entry) => (entry as { id?: string }).id === fromId);
 				return index < 0 ? [] : branch.slice(0, index + 1);
@@ -165,6 +167,9 @@ function context(
 		get calls() {
 			return streamCalls.length;
 		},
+		get branchReads() {
+			return branchReads;
+		},
 	};
 	return ctx as unknown as ExtensionContext & {
 		notices: string[];
@@ -172,6 +177,7 @@ function context(
 		widgets: { key: string; content: unknown }[];
 		streamCalls: typeof streamCalls;
 		calls: number;
+		branchReads: number;
 	};
 }
 
@@ -357,6 +363,7 @@ test(
 		);
 		assert.equal(turn1End, undefined);
 		assert.equal(ctx.calls, 0);
+		assert.equal(ctx.branchReads, 0);
 
 		// 4. Queued followUp starts (`message_start` without `before_agent_start`) and settles -> summarizes!
 		await handlers.get("message_start")?.({ message: { role: "user", content: "second task" } } as never, ctx);
@@ -376,7 +383,65 @@ test(
 			ctx,
 		);
 		assert.equal(ctx.calls, 1);
+		assert.equal(ctx.branchReads, 1);
 		assert.equal((settled as { entries: unknown[] }).entries.length, 1);
+	}),
+);
+
+test(
+	"ineligible turn boundaries skip branch reads and preserve an armed reply until it is eligible",
+	withTempAgentDir(async () => {
+		const { handlers } = install({ "hl-auto": "200c" });
+		const ctx = context();
+		await handlers.get("input")?.({ source: "interactive", text: "task +hl" } as never, ctx);
+		await handlers.get("before_agent_start")?.({ messageType: "user" } as never, ctx);
+
+		const pending = { pendingMessages: [{ role: "user", content: "next task" }] };
+		const message = { role: "assistant", stopReason: "stop", content: SUBSTANTIVE_ANSWER };
+		const existingEntry = { type: "custom", customType: "other" };
+		const boundary = { outcome: "completed", continue: false, entries: [existingEntry] };
+		const turnEnd = { ...boundary, context: pending, message, toolResults: [] };
+		const ineligible = [
+			["turn_end", { ...turnEnd, toolResults: [{}] }],
+			["turn_end", { ...turnEnd, message: { ...message, stopReason: "toolUse" } }],
+			["turn_end", { ...turnEnd, message: { ...message, content: [{ type: "toolCall" }] } }],
+			["turn_end", { ...turnEnd, outcome: "aborted" }],
+			["turn_end", { ...turnEnd, continue: true }],
+			["turn_end", { ...turnEnd, context: { pendingMessages: [] } }],
+			["agent_before_settle", { ...boundary, context: pending }],
+		] as const;
+		for (const [eventName, event] of ineligible) {
+			assert.equal(await handlers.get(eventName)?.(event as never, ctx), undefined);
+			assert.equal(ctx.branchReads, 0);
+			assert.equal(ctx.calls, 0);
+			assert.equal(ctx.statuses.at(-1), "HL: armed");
+		}
+
+		const result = await handlers.get("turn_end")?.(turnEnd as never, ctx) as { entries: { data?: HighLevelCard }[] };
+		assert.equal(ctx.branchReads, 1);
+		assert.equal(ctx.calls, 1);
+		assert.equal(result.entries.length, 2);
+		assert.equal(result.entries[0], existingEntry);
+		assert.equal(result.entries[1]?.data?.trigger, "marked");
+		assert.equal(result.entries[1]?.data?.targetEntryId, "a-1");
+	}),
+);
+
+test(
+	"an unmarked final settle in manual mode skips the branch even when settings enable auto",
+	withTempAgentDir(async (dir) => {
+		fs.writeFileSync(path.join(dir, "pi-high-level.json"), JSON.stringify({ mode: "auto", auto: { minChars: 200 } }));
+		const { handlers } = install({ "hl-auto": "manual" });
+		const ctx = context();
+		const result = await handlers.get("agent_before_settle")?.({
+			outcome: "completed",
+			continue: false,
+			entries: [],
+			context: { pendingMessages: [] },
+		} as never, ctx);
+		assert.equal(result, undefined);
+		assert.equal(ctx.branchReads, 0);
+		assert.equal(ctx.calls, 0);
 	}),
 );
 

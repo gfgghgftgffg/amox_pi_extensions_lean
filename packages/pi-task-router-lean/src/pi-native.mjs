@@ -305,7 +305,7 @@ function installChildGuard(pi, configuredScope) {
     if (!run.error && !['error', 'aborted'].includes(message.stopReason)) {
       if (message.provider === run.requested.provider && message.model === run.requested.model
           && message.thinkingLevel === run.requested.thinking && sameSelection(ctx, run.requested)) {
-        run.actual = { ...run.requested };
+        run.actual = run.requested;
       } else {
         reject(`Task Router observed a response outside ${routeLabel(run.requested)}.`);
         ctx.abort();
@@ -327,10 +327,44 @@ function leanArgs(input) {
   return { ...advanced, ...input };
 }
 
-function latestEntry(ctx, type, id) {
-  return ctx.sessionManager.getBranch().findLast(entry => entry.type === 'custom'
-    && entry.customType === type && entry.data?.id === id)?.data;
+// Only retain guard decisions, never full session entries or agent results.
+function branchGuards() {
+  const failures = new Map();
+  const routed = new Set();
+  let leaf = null;
+  function clear() {
+    leaf = null;
+    failures.clear();
+    routed.clear();
+  }
+  function refresh(manager) {
+    const next = manager.getLeafId();
+    if (next === leaf) return;
+    const changes = [];
+    let cursor = next;
+    while (cursor && cursor !== leaf) {
+      const entry = manager.getEntry(cursor);
+      // Like Pi getBranch(), keep the reachable suffix of a recovered session.
+      if (!entry) break;
+      if (entry.type === 'custom' && (entry.customType === FAILURE_ENTRY || entry.customType === LEAN_RECORD)) {
+        changes.push(entry);
+      }
+      cursor = entry.parentId;
+    }
+    // The old leaf is not an ancestor after a rewind or branch switch.
+    if (cursor !== leaf) clear();
+    for (const { customType, data } of changes.reverse()) {
+      if (!data?.id) continue;
+      if (customType === FAILURE_ENTRY) failures.set(data.id, data.error);
+      else if (reserved(data.type)) routed.add(data.id);
+      else routed.delete(data.id);
+    }
+    leaf = next;
+  }
+  return { clear, refresh, failures, routed };
 }
+
+const LOOKUP_TIMEOUT = Symbol('agent lookup timeout');
 
 function liveAgent(pi, agentId) {
   const channel = 'subagents:rpc:get';
@@ -338,7 +372,7 @@ function liveAgent(pi, agentId) {
   return new Promise(resolve => {
     const finish = agent => { clearTimeout(timer); unsubscribe(); resolve(agent); };
     const unsubscribe = pi.events.on(`${channel}:reply:${requestId}`, reply => finish(reply.success ? reply.data?.agent : undefined));
-    const timer = setTimeout(finish, 500);
+    const timer = setTimeout(finish, 500, LOOKUP_TIMEOUT);
     pi.events.emit(channel, { agentId, requestId });
   });
 }
@@ -350,8 +384,10 @@ export function installRouter(pi, host) {
   let runtimeSettings;
   let settingsError;
   let activatedPackages = [];
+  const guards = branchGuards();
   const runs = new Map();
   const routedWorkflows = new Map();
+  const inlineSources = new Map();
 
   // The child ALS is active during factory activation, but not during bound
   // session_start in engine 0.26.3. On the parent, wait for all factories.
@@ -393,10 +429,13 @@ export function installRouter(pi, host) {
   pi.events.on('subagents:settings_changed', ({ settings }) => { runtimeSettings = settings; });
   pi.on('session_shutdown', () => {
     for (const run of runs.values()) pending().delete(run.token);
+    guards.clear();
     runs.clear();
     routedWorkflows.clear();
+    inlineSources.clear();
   });
   pi.on('session_start', (_event, ctx) => {
+    guards.clear();
     child = isChild();
     if (child) return;
     snapshot = loadSnapshot(host.getAgentDir());
@@ -445,8 +484,10 @@ export function installRouter(pi, host) {
     }
     const id = args.resume;
     const run = runs.get(id);
-    const saved = latestEntry(ctx, LEAN_RECORD, id);
-    if (!run && !reserved(saved?.type) && !reserved(args.subagent_type)) return;
+    if (!run && !reserved(args.subagent_type)) {
+      guards.refresh(ctx.sessionManager);
+      if (!guards.routed.has(id)) return;
+    }
     const refusal = reason => ({ block: true, reason: `Task Router cannot resume ${id}: ${reason}` });
     if (!run) return refusal('the original routed child is no longer live. Its saved result retains this ID.');
     if (run.error) return refusal(run.error);
@@ -457,12 +498,18 @@ export function installRouter(pi, host) {
       effectiveRoute({ id, ...run.requested }, ctx, host.getSupportedThinkingLevels);
     } catch (error) { return refusal(error.message); }
     const agent = await liveAgent(pi, id);
+    if (agent === LOOKUP_TIMEOUT) return refusal('live agent lookup timed out; retry the resume.');
     if (agent?.type !== run.type || !['completed', 'steered'].includes(agent.status)) {
       return refusal('the original child is not available for live continuation.');
     }
   });
 
-  const failureFor = (id, ctx) => runs.get(id)?.error ?? latestEntry(ctx, FAILURE_ENTRY, id)?.error;
+  const failureFor = (id, ctx) => {
+    const error = runs.get(id)?.error;
+    if (error) return error;
+    guards.refresh(ctx.sessionManager);
+    return guards.failures.get(id);
+  };
 
   pi.on('tool_result', (event, ctx) => {
     if (event.toolName !== EXECUTOR || event.isError) return;
@@ -629,7 +676,13 @@ export function installRouter(pi, host) {
     // without isError. A native task ID is the launch receipt.
     const taskId = upstream.details?.taskId;
     if (outcome.isError || upstream.isError || !taskId) return { ...upstream, isError: true };
-    routedWorkflows.set(taskId, { source: resolved.path ? { scriptPath: resolved.path } : source, candidates, args, token });
+    // Share identical inline source without sharing arguments or replay tokens.
+    let savedSource = resolved.path ? { scriptPath: resolved.path } : source;
+    if (source.script !== undefined) {
+      if (!inlineSources.has(source.script)) inlineSources.set(source.script, source);
+      savedSource = inlineSources.get(source.script);
+    }
+    routedWorkflows.set(taskId, { source: savedSource, candidates, args, token });
     return {
       ...upstream,
       content: upstream.content.map(block => block.type === 'text' ? {

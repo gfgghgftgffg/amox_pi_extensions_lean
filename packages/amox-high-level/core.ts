@@ -288,53 +288,52 @@ export function hasToolCalls(content: unknown): boolean {
 	);
 }
 
-export function extractTurnExchange(messages: readonly ChatMessage[]): TurnExchange {
-	let userIndex = -1;
-	for (let index = messages.length - 1; index >= 0; index -= 1) {
-		if (messages[index]?.role === "user") {
-			userIndex = index;
+function extractExchange<T>(
+	items: readonly T[],
+	getMessage: (item: T | undefined) => ChatMessage | undefined,
+	getId: (item: T | undefined) => string | undefined,
+): TurnExchange {
+	let question = "";
+	let answer = "";
+	let targetEntryId: string | undefined;
+	let needsEarlierAnswer = false;
+
+	for (let index = items.length - 1; index >= 0; index -= 1) {
+		const item = items[index];
+		const message = getMessage(item);
+		if (message?.role === "user") {
+			question = stripHighLevelMarker(messageText(message.content)).text.trim();
 			break;
+		}
+		if (message?.role !== "assistant" || (answer && !needsEarlierAnswer)) continue;
+
+		const text = messageText(message.content);
+		if (!text) continue;
+		if (!answer) {
+			answer = text;
+			targetEntryId = getId(item);
+			needsEarlierAnswer = isAnswerTooShort(text);
+		} else if (!isAnswerTooShort(text)) {
+			// Keep the nearest substantive explanation before a brief final confirmation.
+			answer = `${text}\n\n${answer}`;
+			needsEarlierAnswer = false;
 		}
 	}
 
-	const rawQuestion = userIndex >= 0 ? messageText(messages[userIndex]?.content) : "";
-	const question = stripHighLevelMarker(rawQuestion).text.trim();
-	const replySlice = userIndex >= 0 ? messages.slice(userIndex + 1) : messages;
-	const assistantEntries = replySlice
-		.filter((message) => message.role === "assistant")
-		.map((message) => ({
-			id: message.id,
-			text: messageText(message.content),
-			toolTurn: message.stopReason === "toolUse" || hasToolCalls(message.content),
-		}))
-		.filter((item) => item.text.length > 0);
+	return answer ? { question, answer, targetEntryId } : { question, answer };
+}
 
-	if (assistantEntries.length === 0) {
-		return { question, answer: "" };
-	}
+export function extractTurnExchange(messages: readonly ChatMessage[]): TurnExchange {
+	return extractExchange(messages, (message) => message, (message) => message?.id);
+}
 
-	const last = assistantEntries[assistantEntries.length - 1]!;
-	if (assistantEntries.length === 1 || !isAnswerTooShort(last.text)) {
-		return { question, answer: last.text, targetEntryId: last.id };
-	}
+function branchMessage(entry: BranchEntryLike | undefined): ChatMessage | undefined {
+	if (entry?.type === "message" && entry.message && "content" in entry.message) return entry.message;
+	return undefined;
+}
 
-	// If the final turn was just a short post-tool confirmation ("Tests pass.") after an
-	// earlier substantive explanation in the same turn, keep that substantive explanation
-	// while still dropping short procedural tool-call chatter ("Let me read core.ts...").
-	const substantiveEarlier = assistantEntries
-		.slice(0, -1)
-		.filter((item) => !isAnswerTooShort(item.text))
-		.map((item) => item.text);
-	if (substantiveEarlier.length > 0) {
-		const prev = substantiveEarlier[substantiveEarlier.length - 1]!;
-		return {
-			question,
-			answer: `${prev}\n\n${last.text}`,
-			targetEntryId: last.id,
-		};
-	}
-
-	return { question, answer: last.text, targetEntryId: last.id };
+export function extractBranchExchange(entries: readonly BranchEntryLike[]): TurnExchange {
+	return extractExchange(entries, branchMessage, (entry) => typeof entry?.id === "string" ? entry.id : undefined);
 }
 
 export function answerSinceLastUser(messages: readonly ChatMessage[]): string {

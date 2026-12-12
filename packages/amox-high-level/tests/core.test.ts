@@ -6,6 +6,7 @@ import {
 	clipAnswer,
 	collectHighLevelHistory,
 	defaultConfig,
+	extractBranchExchange,
 	extractTurnExchange,
 	normalizeConfig,
 	formatCardMeta,
@@ -94,6 +95,48 @@ test("extractTurnExchange preserves substantive explanation before a brief post-
 	assert.match(exchange.answer, /Refactored RunTracker/);
 	assert.match(exchange.answer, /All 18 unit tests pass\./);
 	assert.equal(exchange.targetEntryId, "msg-confirm");
+});
+
+test("extractBranchExchange reads only the latest exchange and targets the saved reply entry", () => {
+	const olderEntry = {
+		get type(): string { assert.fail("read before the latest user message"); },
+	};
+	const earlierExplanation = "first\nsecond\nthird\nfourth";
+	const branch = [
+		olderEntry,
+		{ type: "message", message: { role: "user", content: "Latest question +hl" } },
+		{
+			type: "message",
+			message: {
+				role: "assistant",
+				get content(): string { assert.fail("read earlier text after finding a substantive answer"); },
+			},
+		},
+		{
+			type: "message",
+			message: { role: "assistant", stopReason: "toolUse", content: [{ type: "text", text: earlierExplanation }, { type: "toolCall" }] },
+		},
+		{ type: "message", message: { role: "assistant", content: "Checking…" } },
+		{ id: "saved-reply", type: "message", message: { id: "message-id", role: "assistant", content: "Passed." } },
+		{ type: "message", message: { role: "assistant", content: [{ type: "toolCall" }, { type: "text", text: "  " }] } },
+		{ type: "message", message: { role: "bashExecution" } },
+		{ type: "custom_message", message: { role: "user", content: "Ignore this custom entry" } },
+	];
+
+	assert.deepEqual(extractBranchExchange(branch), {
+		question: "Latest question",
+		answer: `${earlierExplanation}\n\nPassed.`,
+		targetEntryId: "saved-reply",
+	});
+	assert.deepEqual(extractBranchExchange(branch.slice(5)), {
+		question: "",
+		answer: "Passed.",
+		targetEntryId: "saved-reply",
+	});
+	assert.deepEqual(extractBranchExchange([...branch, { type: "message", message: { role: "user", content: "Unanswered" } }]), {
+		question: "Unanswered",
+		answer: "",
+	});
 });
 
 test("summary prompt includes both question and answer and escapes closing tags", () => {

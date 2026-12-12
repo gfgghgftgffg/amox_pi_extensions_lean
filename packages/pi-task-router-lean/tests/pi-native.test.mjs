@@ -101,8 +101,53 @@ function simulatedHost({ dir, toolPath }) {
   };
   const start = () => handlers.get('session_start')?.({}, ctx);
   const execute = (params, signal, onUpdate) => tool.execute('test-call', params, signal, onUpdate, ctx);
-  return { ctx, start, execute };
+  return { ctx, start, execute, handlers, pi };
 }
+
+test('1,000 result lookups reuse branch guards and discard stale decisions on rewind', async t => {
+  const { ctx, start, handlers } = simulatedHost(fixture(t));
+  start();
+  const entries = new Map();
+  let leaf = null, reads = 0;
+  const append = (customType, data) => {
+    const id = String(entries.size);
+    entries.set(id, { id, parentId: leaf, type: 'custom', customType, data });
+    leaf = id;
+  };
+  ctx.sessionManager = {
+    getLeafId: () => leaf,
+    getEntry(id) { reads++; return entries.get(id); },
+  };
+  const lookup = id => handlers.get('tool_result')({ toolName: 'subagent', input: { op: 'result', agent_id: id } }, ctx);
+  const resume = () => handlers.get('tool_call')({ toolName: 'subagent', input: { op: 'run', input: '{"resume":"a"}' } }, ctx);
+  for (let i = 0; i < 20000; i++) append('other');
+  const fork = leaf;
+  for (let i = 0; i < 1000; i++) {
+    append('subagents:record', { id: String(i), type: 'general' });
+    assert.equal(lookup(String(i)), undefined);
+  }
+  assert.equal(reads, 21000);
+  append('subagents:record', { id: 'a', type: 'task-router-native-verify' });
+  append('task-router:guard-failure', { id: 'a', error: 'first' });
+  append('task-router:guard-failure', { id: 'a', error: 'latest' });
+  assert.match(lookup('a').content[0].text, /latest/);
+  assert.equal((await resume()).block, true);
+  assert.equal(reads, 21003);
+  const guarded = leaf;
+  leaf = fork;
+  append('other');
+  assert.equal(lookup('a'), undefined);
+  assert.equal(await resume(), undefined);
+  leaf = guarded;
+  assert.equal((await resume()).block, true);
+  assert.match(lookup('a').content[0].text, /latest/);
+  leaf = 'missing-parent';
+  append('task-router:guard-failure', { id: 'b', error: 'recovered failure' });
+  assert.match(lookup('b').content[0].text, /recovered failure/);
+  assert.equal(lookup('a'), undefined);
+  leaf = null;
+  assert.equal(lookup('b'), undefined);
+});
 
 test('loads bundled defaults and accepts custom roles in the personal file', t => {
   const local = fixture(t);
@@ -275,6 +320,36 @@ return routeAgent('audit:undeclared', 'Inspect the diff');`;
   const notLaunched = await workflow(['audit:default']);
   assert.equal(notLaunched.isError, true);
   assert.equal(notLaunched.content[0].text, 'Unavailable');
+});
+
+test('live resume distinguishes timeout from missing agent and removes reply listeners', async t => {
+  const local = fixture(t);
+  local.writeConfig(original + '\n' + configured);
+  globalThis[CONTEXT] = { version: 1, isChildSession: () => false };
+  const { ctx, execute, start, handlers, pi } = simulatedHost(local);
+  start();
+  ctx.executeTool = async (_name, args) => {
+    globalThis[CONTEXT].isChildSession = () => true;
+    const child = simulatedHost(local);
+    globalThis[CONTEXT].isChildSession = () => false;
+    child.pi.getActiveTools = () => [];
+    child.ctx.getSystemPrompt = () => '<active_agent name="task-router-native-verify"/>\n\n<!-- task-router-native-verify -->';
+    child.ctx.thinkingLevel = 'low';
+    child.handlers.get('input')({ text: args.prompt }, child.ctx);
+    child.handlers.get('message_end')({ message: { role: 'assistant', provider: 'parent', model: 'same-model', thinkingLevel: 'low' } }, child.ctx);
+    return { result: { content: [], details: { agentId: 'a', subagentType: args.subagent_type, status: 'completed' } } };
+  };
+  const { details } = await execute(run);
+  assert.deepEqual(details.route.actual, { provider: 'parent', model: 'same-model', thinking: 'low' });
+  let reply;
+  pi.events.on = (_, handler) => { reply = handler; return () => { reply = undefined; }; };
+  pi.events.emit = () => {};
+  const resume = () => handlers.get('tool_call')({ toolName: 'subagent', input: { op: 'run', input: '{"resume":"a"}' } }, ctx);
+  assert.match((await resume()).reason, /timed out/);
+  assert.equal(reply, undefined);
+  pi.events.emit = () => reply({ success: true, data: {} });
+  assert.match((await resume()).reason, /not available/);
+  assert.equal(reply, undefined);
 });
 
 test('passes exactly one nested run, preserving failures, cancellation and updates', async t => {

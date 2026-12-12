@@ -3,6 +3,17 @@
 Base: 80d21dfaeddecf33c389e83078a7fdbcb442823e
 Release after verified merge: @gfgghgftgffg/pi-goal-x-lean@0.1.13
 Release after human merge: @gfgghgftgffg/amox-pi-freehand@0.2.1
+Release after human merge: @gfgghgftgffg/pi-task-router-lean@0.1.2, @gfgghgftgffg/amox-high-level@0.1.6
+
+<!-- amox-release-summary:@gfgghgftgffg/pi-task-router-lean@0.1.2:start -->
+- Result checks now read only new entries as a session grows and rebuild saved route checks when you switch branches or rewind.
+- Resume reports a lookup timeout separately from an unavailable agent. Workflows with identical inline scripts share the source while keeping their arguments and replay tokens separate.
+<!-- amox-release-summary:@gfgghgftgffg/pi-task-router-lean@0.1.2:end -->
+
+<!-- amox-release-summary:@gfgghgftgffg/amox-high-level@0.1.6:start -->
+- High Level skips history reads during tool calls and on unmarked replies in manual mode.
+- Summary extraction scans backward to the latest question and keeps the preceding explanation when the final reply is only a short confirmation.
+<!-- amox-release-summary:@gfgghgftgffg/amox-high-level@0.1.6:end -->
 
 <!-- amox-release-summary:@gfgghgftgffg/amox-pi-freehand@0.2.1:start -->
 - Freehand asks the model to review the full visible history when input crosses a configurable soft budget (64,000 tokens by default, capped at 70% of the model window). The model can keep useful evidence or write its own summaries.

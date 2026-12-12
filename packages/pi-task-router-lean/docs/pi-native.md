@@ -80,7 +80,7 @@ effort = "medium"
 - `workflow`：运行路由版原生工作流。通过 JSON 字符串 `input` 提供 `script` / `scriptPath` / `name`、`candidates` 以及可选的 `args` / `resumeFromRunId`。适用于步骤、交接与失败规则可提前确定的批处理或流水线；探索或范围变动阶段优先直接 `run`。普通 `subagent` 工作流独立于此，需用户明确要求。
 - `help`：按需查看说明，`input` 为纯主题名：`choices`、`run`、`workflow` 或 `guide`（返回完整路由指南；也可手动执行 `/skill:task-routing` 加载）。
 
-简单查找由父会话直接完成。需要深入探索、追踪或比对来源时用 `search`。只有证据充分但父会话仍无法可靠解决问题时才用 `reasoning`。查询该角色的 `choices` 会返回 `parent.model` 和 `parent.thinking`。随包配置建议 GPT-6.3-Astra medium 及以上选 `reasoning:deep`（xhigh），其他情况选 `reasoning:default`（medium）。这由父会话按 `when` 选择，插件不会强制切换模型。
+按任务需求、复杂度和风险选择角色与候选。`search` 用于定位、追踪和比对来源。需要独立验收时可使用 `verify`。`reasoning` 用于分析复杂问题、权衡方案或提供独立判断。查询该角色的 `choices` 会返回 `parent.model` 和 `parent.thinking`。随包配置建议 GPT-6.3-Astra medium 及以上选 `reasoning:deep`（xhigh），其他情况选 `reasoning:default`（medium）。这由父会话按 `when` 选择，插件不会强制切换模型。
 
 ```js
 task_router({ op: "choices" })

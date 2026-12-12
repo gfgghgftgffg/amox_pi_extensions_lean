@@ -202,11 +202,11 @@ try {
   assert(declaration, 'Router should be declared in the first ordinary request');
   const system = JSON.stringify(first.messages.filter(message => ['system', 'developer'].includes(message.role)));
   assert.deepEqual(Object.keys(declaration.function.parameters.properties).sort(), ['candidate', 'input', 'op', 'role', 'task']);
-  assert.match(system, /Handle simple, localized work directly/);
-  assert.match(system, /Use search for substantial exploration/);
-  assert.match(system, /Use reasoning only when you cannot reliably solve the problem despite sufficient evidence/);
-  assert.match(system, /Use a fresh verifier for code changes/);
-  assert.match(system, /For bounded batches, read help workflow/);
+  assert.match(system, /Use task_router to delegate self-contained tasks/);
+  assert.match(system, /task requirements, complexity, and risk/);
+  assert.match(system, /Use reasoning for difficult problems or independent judgment/);
+  assert.match(system, /Use verify when independent validation adds value/);
+  assert.match(system, /Query choices by role/);
   assert.match(system, /its workflow needs an explicit request/);
   assert.doesNotMatch(JSON.stringify(first), /task-routing\/SKILL\.md|CODER CONTRACT ORIGINAL|Default implementation with clear boundaries|## Brief and ownership/);
   const commands = await rpc('get_commands');

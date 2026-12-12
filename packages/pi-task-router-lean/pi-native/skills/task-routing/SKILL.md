@@ -6,15 +6,15 @@ disable-model-invocation: true
 
 # Task Router
 
-Handle simple, localized work directly, including reading a few known files. Use `task_router` when parallelism, a separate context, specialized tools, or a different model or reasoning budget justifies the handoff. The parent owns task tracking and integration.
+Use `task_router` to delegate self-contained tasks to configured candidates. The parent owns task tracking and integration.
 
 Call `task_router({ op: "choices", role })` when you know the role. Omit `role` to discover roles and read their descriptions when available. Each role lists full candidate IDs and `when` hints. `choices` accepts `role` only. `provider: null` inherits the active parent provider at launch.
 
-Choose candidates by task complexity, risk, and reasoning budget:
+Choose roles and candidates based on task requirements, complexity, and risk.
 
-- Use `search` for substantial exploration, tracing, and source comparisons. Escalate for open-ended research or conflicting evidence, not simply because a source is online.
-- Use `reasoning` only when the parent cannot reliably solve the problem despite sufficient evidence. Query `choices` for `reasoning` and match the returned `parent.model` and `parent.thinking` to the candidate hints: GPT-6.3-Astra at medium or higher uses `reasoning:deep` (xhigh); all others use `reasoning:default` (medium). Give it the precise question, constraints, and evidence.
-- Use `general` for separable, non-specialist software and non-software work, including writing and synthesis from supplied material. Use `coding` for implementation and refactoring, and a fresh `verify` for code changes regardless of who made them.
+- `search` locates, traces, and compares sources without editing files.
+- `reasoning` analyzes difficult problems, evaluates alternatives, and offers independent judgment. Query `choices` for `reasoning` and match the returned `parent.model` and `parent.thinking` to the candidate hints.
+- `general` handles separable, non-specialist tasks, including writing and synthesis from supplied material. `coding` handles implementation and refactoring.
 
 Launch direct runs with `op: "run"`, top-level `candidate` (full ID), and top-level `task` (cold-start brief).
 
@@ -28,9 +28,9 @@ Direct `run` accepts an optional JSON string `input` with `background`, `isolati
 
 ## Acceptance and repair
 
-Send every coding unit to a fresh independent verifier child under the `verify` template. Supply the original requirements, baseline, actual diff location, and checks. Require `PASS`, `FAIL`, or `INCOMPLETE` with evidence. A coder summary or passing command alone does not settle acceptance.
+Check results against the original acceptance criteria. When independent validation adds value, use a fresh `verify` child. Supply the original requirements, baseline, actual diff location, and checks. Ask for `PASS`, `FAIL`, or `INCOMPLETE` with evidence.
 
-Send concrete failures back to the original live coder child, then arrange fresh verification. Keep the same work unit and count each repair against `max_coding_repairs` across execution modes. Report unresolved failures when the limit is reached.
+Send concrete failures back to the original live coder child, then recheck the affected requirements. Keep the same work unit and count each repair against `max_coding_repairs` across execution modes. Report unresolved failures when the limit is reached.
 
 ## Native lean workflows
 

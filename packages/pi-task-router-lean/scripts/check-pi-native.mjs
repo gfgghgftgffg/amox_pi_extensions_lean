@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { findPackageJSON } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,13 +11,23 @@ import { promisify } from 'node:util';
 
 const lean = process.argv[2];
 assert(lean, 'Usage: npm run test:pi-native -- <installed lean package directory> [pi executable]');
-const pi = process.argv[3] || 'pi';
+// npm exposes pi.cmd on Windows. Launch the workspace CLI with Node without a shell.
+const pi = process.argv[3] || process.execPath;
+const piArgs = [];
+if (!process.argv[3]) {
+  const manifest = findPackageJSON('@earendil-works/pi-coding-agent', import.meta.url);
+  const { bin } = JSON.parse(readFileSync(manifest, 'utf8'));
+  piArgs.push(path.resolve(path.dirname(manifest), bin.pi));
+}
 const root = fileURLToPath(new URL('../', import.meta.url));
 const tmp = mkdtempSync(path.join(tmpdir(), 'task-router-pi-native-'));
 const agentDir = path.join(tmp, 'agent');
 const cwd = path.join(tmp, 'work');
 const env = {
   PATH: process.env.PATH,
+  ...(process.platform === 'win32' && {
+    SystemRoot: process.env.SystemRoot, TEMP: tmp, TMP: tmp, USERPROFILE: path.join(tmp, 'home'),
+  }),
   HOME: path.join(tmp, 'home'),
   PI_CODING_AGENT_DIR: agentDir,
   XDG_CONFIG_HOME: path.join(tmp, 'config'),
@@ -69,8 +80,9 @@ export default pi => pi.on('session_start', async (_, ctx) => {
 });`);
 
 function cli(...args) {
-  const result = spawnSync(pi, args, { cwd, env, encoding: 'utf8', timeout: 10000 });
+  const result = spawnSync(pi, [...piArgs, ...args], { cwd, env, encoding: 'utf8', timeout: 10000 });
   appendFileSync(path.join(tmp, 'cli.log'), (result.stdout ?? '') + (result.stderr ?? ''));
+  if (result.error) throw result.error;
   assert.equal(result.status, 0, `${args.join(' ')} failed (logs in ${tmp})`);
   return result.stdout;
 }
@@ -131,7 +143,7 @@ try {
   const piVersion = cli('--version').trim();
   cli('install', root);
   cli('install', path.resolve(lean));
-  proc = spawn(pi, ['--mode', 'rpc', '--offline', '--no-mcp', '--no-session', '--model', 'test-a/parent'], { cwd, env });
+  proc = spawn(pi, [...piArgs, '--mode', 'rpc', '--offline', '--no-mcp', '--no-session', '--model', 'test-a/parent'], { cwd, env });
   proc.stderr.on('data', chunk => appendFileSync(path.join(tmp, 'cli.log'), chunk));
   const lines = createInterface({ input: proc.stdout });
   const listeners = new Set();
@@ -511,7 +523,7 @@ return pipeline(['target'],
       json('settings.json', { ...settings, packages });
       stageStart = requests.length;
       action = [{ name: 'task_router', args: { op: 'run', candidate: 'audit:default', task: 'HEADLESS AUDIT WITH CHANGED THINKING' } }];
-      const headlessRun = promisify(execFile)(pi, ['--mode', 'json', '--offline', '--no-mcp', '--no-session', '--model', 'test-a/parent', 'Wait for the automatic background result.'], { cwd, env, timeout: 12000 });
+      const headlessRun = promisify(execFile)(pi, [...piArgs, '--mode', 'json', '--offline', '--no-mcp', '--no-session', '--model', 'test-a/parent', 'Wait for the automatic background result.'], { cwd, env, timeout: 12000 });
       headlessRun.child.stdin.end();
       const headless = await headlessRun;
       writeFileSync(path.join(tmp, `headless-${order}.jsonl`), headless.stdout);
@@ -636,7 +648,7 @@ return routeAgent('${customCandidate}', 'CUSTOM TEMPLATE REMOVED NESTED');`;
   assert.equal((await rpc('prompt', { message: '/test-reload' })).disposition, 'handled');
   const conflict = await prompt('Check duplicate verify template.', { op: 'run', candidate: 'audit:default', task: 'AMBIGUOUS TEMPLATE' });
   assert.equal(conflict.isError, true);
-  assert.match(JSON.stringify(conflict.result.content), /duplicate-package\/agents\/verify\.md.*conflicts with reserved Task Router template/);
+  assert.match(conflict.result.content[0].text.replaceAll('\\', '/'), /duplicate-package\/agents\/verify\.md.*conflicts with reserved Task Router template/);
   assert(!events.some(event => event.type === 'tool_execution_start' && event.parentToolCallId === conflict.toolCallId));
   assert.equal(requests.slice(stageStart).length, 2);
 

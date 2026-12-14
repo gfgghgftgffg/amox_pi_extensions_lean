@@ -62,6 +62,18 @@ test("workflow exposure changes on-demand help while retaining the single facade
       assert.equal(result.structuredContent, undefined);
       assert.equal(result.details?.taskId, undefined);
     }
+    // 0.27 resolves saved workflow runs from the current branch before validation.
+    const active = loadFacade({ workflowsEnabled: true });
+    const record = { type: "custom", customType: "subagents:workflow-run",
+      data: { runId: "wf_saved1", name: "saved", status: "killed", startTime: 1 } };
+    let branch = [record];
+    const ctx = { cwd, sessionManager: { getBranch: () => branch } };
+    const resume = () => active.execute("saved-workflow", {
+      op: "workflow", input: JSON.stringify({ resumeFromRunId: record.data.runId }),
+    }, undefined, undefined, ctx);
+    assert.match((await resume()).content[0].text, /no journal to resume from/);
+    branch = [];
+    assert.match((await resume()).content[0].text, /No workflow run/);
     const disabled = loadFacade({ workflowsEnabled: false, workflowToolExposure: "deferred" });
     const result = await disabled.execute("disabled", { op: "workflow", input: "{}" });
     assert.match(result.content[0].text, /operation is unavailable: workflow/);

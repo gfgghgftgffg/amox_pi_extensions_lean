@@ -87,6 +87,8 @@ node scripts/install-extension.mjs pi-subagents-lean
 
 ## Agent 定义检查与运行须知
 
+从上游 0.27.0 起，新建的持久子会话默认保存在父会话 ID 对应的子目录中。原有文件留在原处。在 `subagents.json` 设置 `"sessionLayout": "flat"` 可继续使用旧布局。重启后，普通 Workflow 可通过当前分支的记录查找先前的运行。同步会话文件不会自动搬移脚本或执行日志，请在恢复前确认本机仍能访问这些文件。
+
 > [!WARNING]
 > 上游会自动扫描全局、工作区与项目目录中的内置及自定义 Agent（本包不附带任何私有 Agent、会话或记忆）。安装后请逐一核查各 Agent 的 `model` 配置、清理不需要的类型，并避免自定义文件与 `general-purpose`、`Explore`、`Plan` 重名。修改 Agent 定义、发现范围或项目信任（trust）设置后请重新加载扩展。
 
@@ -102,7 +104,7 @@ node scripts/install-extension.mjs pi-subagents-lean
 | Package | Registered character proxy |
 | --- | ---: |
 | @gfgghgftgffg/pi-subagents-lean | 273 |
-| @tintinweb/pi-subagents | 8832 |
+| @tintinweb/pi-subagents | 8822 |
 
 Fixed ceil(characters / 4), not provider billing tokens.
 <!-- amox-measurement:end -->

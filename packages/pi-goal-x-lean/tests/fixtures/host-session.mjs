@@ -13,7 +13,7 @@ export const initialProfile = goalNames;
 
 // These are actual SDK resources, extension loading, runtime binding and contexts.
 // No alternate Type shim or fake ExtensionAPI is involved in integration checks.
-export async function openHost(paths, { sessionManager, sessionOptions = {} } = {}) {
+export async function openHost(paths, { sessionManager, sessionOptions = {}, mode = "print" } = {}) {
   const host = await import(pathToFileURL(resolveHostModulePath({ requireFrom: import.meta.url })).href);
   assert.equal(host.VERSION, "1.7.0", `tested Pi SDK runtime pin: ${host.VERSION}`);
   const cwd = process.cwd(), agentDir = process.env.PI_CODING_AGENT_DIR;
@@ -31,7 +31,7 @@ export async function openHost(paths, { sessionManager, sessionOptions = {} } = 
   });
   const errors = [];
   const removeErrorListener = session._extensionRunner.onError(error => errors.push(error));
-  await session.bindExtensions({ mode: "print" });
+  await session.bindExtensions({ mode });
   assert.deepEqual(errors, [], "real Pi binding diagnostics");
   const runner = session._extensionRunner;
   return {

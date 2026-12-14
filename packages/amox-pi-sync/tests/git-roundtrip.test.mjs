@@ -43,10 +43,42 @@ test("two real Git clients preserve bytes despite autocrlf, back up replacements
   const a = await make("a"), b = await make("b");
   const file = (client, name) => path.join(client.paths.agentDir, "sessions", name);
   const first = '{"message":"first"}\n';
+  const project = "--work-project--";
+  const parentId = "7d62d05b-49aa-44d7-a333-6c162cc05b48";
+  const parent = file(a, `${project}/parent.jsonl`);
+  const child = `${project}/${parentId}/child.jsonl`;
+  const childFile = file(a, child);
+  const cwd = path.join(root, "work", "project");
+  const externalDir = path.join(a.paths.agentDir, "custom-session-dir");
+  const external = path.join(externalDir, "other.jsonl");
+  const outputFile = path.join(a.paths.agentDir, "subagent-output", "agent-abcd1234.jsonl");
+  const parentBytes = Buffer.from([
+    JSON.stringify({ type: "session", version: 3, id: parentId, cwd }),
+    JSON.stringify({ type: "custom", customType: "subagents:record", data: { id: "abcd1234", type: "explore", status: "completed", startedAt: 1, sessionFile: childFile, outputFile } }),
+    "",
+  ].join("\r\n"));
+  const childBytes = Buffer.from([
+    JSON.stringify({ type: "session", version: 3, id: "child-id", cwd, parentSession: parent }),
+    '{"type":"session_info","name":"explore#abcd1234"}',
+    "",
+  ].join("\r\n"));
+  await fs.mkdir(path.dirname(childFile), { recursive: true });
+  await fs.mkdir(externalDir);
+  await fs.writeFile(parent, parentBytes);
+  await fs.writeFile(childFile, childBytes);
+  await fs.writeFile(external, childBytes);
+  await fs.mkdir(path.dirname(outputFile));
+  await fs.writeFile(outputFile, childBytes);
   await fs.writeFile(file(a, ".gitattributes"), "* text=auto eol=lf\n");
   await fs.writeFile(file(a, "shared.jsonl"), first);
   await a.sync.push();
   await b.sync.pull();
+  assert.deepEqual(await fs.readFile(file(b, `${project}/parent.jsonl`)), parentBytes);
+  assert.deepEqual(await fs.readFile(file(b, child)), childBytes);
+  assert.deepEqual(await fs.readFile(file(a, child)), childBytes);
+  await assert.rejects(fs.access(file(b, `${project}/child.jsonl`)), { code: "ENOENT" });
+  await assert.rejects(fs.access(path.join(b.paths.agentDir, "custom-session-dir", "other.jsonl")), { code: "ENOENT" });
+  await assert.rejects(fs.access(path.join(b.paths.agentDir, "subagent-output", path.basename(outputFile))), { code: "ENOENT" });
   assert.equal(await fs.readFile(file(b, "shared.jsonl"), "utf8"), first);
   await fs.writeFile(file(b, "local-only.jsonl"), '{"message":"keep"}\n');
   const second = '{"message":"第二条"}\r\n';
@@ -308,22 +340,36 @@ test("prune removes the snapshot copy so a later pull cannot resurrect the sessi
   const old = new Date(Date.now() - 20 * 60_000);
   const orphan = '{"type":"session","version":3,"id":"orphan","parentSession":"/old/home/sessions/missing.jsonl"}\n'
     + '{"type":"session_info","name":"tr_coding#abcd1234"}\n';
+  const nested = "orphan/nested.jsonl";
+  const nestedHeader = JSON.stringify({ type: "session", parentSession: String.raw`C:\old\ORPHAN.jsonl` });
+  await fs.mkdir(path.dirname(file(a, nested)), { recursive: true });
   await fs.writeFile(file(a, "orphan.jsonl"), orphan);
+  await fs.writeFile(file(a, nested), `${nestedHeader}\n{"type":"session_info","name":"coding#abcdef12"}\n`);
   await fs.utimes(file(a, "orphan.jsonl"), old, old);
-  await fs.writeFile(file(a, "keep.jsonl"), '{"message":"keep"}\n');
+  await fs.writeFile(file(a, "keep.jsonl"), '{"type":"session","version":3,"id":"keep-id"}\n');
+  const live = "keep-id/live.jsonl";
+  await fs.mkdir(path.dirname(file(a, live)), { recursive: true });
+  await fs.writeFile(file(a, live), `${JSON.stringify({ type: "session", parentSession: file(a, "keep.jsonl") })}\n{"type":"session_info","name":"coding#abcdef13"}\n`);
   await a.sync.push();
   await b.sync.pull();
-  await fs.utimes(file(b, "orphan.jsonl"), old, old);
+  for (const name of ["orphan.jsonl", nested, live]) await fs.utimes(file(b, name), old, old);
+  const plan = await b.sync.planPruneSessions();
+  const expected = ["sessions/orphan.jsonl", `sessions/${nested}`].sort((a, b) => a.localeCompare(b));
+  assert.deepEqual(plan.candidates.map(c => c.path), expected);
   const result = await b.sync.pruneOrphanSessions();
-  assert.deepEqual(result, { removed: ["sessions/orphan.jsonl"], repoRemoved: 1, skipped: 0 });
-  await assert.rejects(fs.access(file(b, "orphan.jsonl")));
-  await assert.rejects(fs.access(path.join(b.config.repoDir, "sessions", "orphan.jsonl")));
+  assert.deepEqual(result, { removed: expected, repoRemoved: 2, skipped: 0 });
+  for (const name of ["orphan.jsonl", nested]) {
+    await assert.rejects(fs.access(file(b, name)), { code: "ENOENT" });
+    await assert.rejects(fs.access(path.join(b.config.repoDir, "sessions", name)), { code: "ENOENT" });
+  }
   await b.sync.push();
   await a.sync.pull();
-  await assert.rejects(fs.access(file(a, "orphan.jsonl")));
-  await fs.access(file(a, "keep.jsonl"));
-  assert.deepEqual(b.config.syncedPaths, ["sessions/keep.jsonl"]);
-  assert.deepEqual(a.config.syncedPaths, ["sessions/keep.jsonl"]);
+  for (const name of ["orphan.jsonl", nested]) await assert.rejects(fs.access(file(a, name)), { code: "ENOENT" });
+  for (const client of [a, b]) {
+    await fs.access(file(client, "keep.jsonl"));
+    await fs.access(file(client, live));
+    assert.deepEqual(client.config.syncedPaths, ["sessions/keep.jsonl", `sessions/${live}`].sort());
+  }
 });
 
 test("targeted tree deletion commits before local removal and propagates without resurrection", async t => {
@@ -366,28 +412,34 @@ test("targeted tree deletion commits before local removal and propagates without
   await fs.writeFile(file(a, "keep.jsonl"), '{"message":"keep"}\n');
   await fs.writeFile(file(a, "child.jsonl"), JSON.stringify({ type: "session", parentSession: String.raw`C:\old\ORPHAN.jsonl` }) + '\n{"type":"session_info","name":"renamed manual fork"}\n');
   await fs.writeFile(file(a, "unrelated.jsonl"), '{"type":"session","parentSession":"/old/missing.jsonl"}\n{"type":"session_info","name":"tr_coding#deadbeef"}\n');
+  const nested = "orphan/nested.jsonl";
+  const deep = "orphan/nested-id/deep.jsonl";
+  const unlinked = "orphan/unlinked.jsonl";
+  await fs.mkdir(path.dirname(file(a, deep)), { recursive: true });
+  await fs.writeFile(file(a, nested), `${JSON.stringify({ type: "session", id: "nested-id", parentSession: file(a, "orphan.jsonl") })}\n`);
+  await fs.writeFile(file(a, deep), `${JSON.stringify({ type: "session", parentSession: file(a, nested) })}\n`);
+  await fs.writeFile(file(a, unlinked), '{"type":"session","parentSession":"/old/keep.jsonl"}\n');
   await a.sync.push();
   await b.sync.pull();
   await fs.utimes(file(b, "orphan.jsonl"), old, old);
   const plan = await b.sync.planDeleteSessionTree(file(b, "orphan.jsonl"));
-  const expected = ["sessions/child.jsonl", "sessions/orphan.jsonl"];
+  const expected = ["sessions/child.jsonl", `sessions/${deep}`, `sessions/${nested}`, "sessions/orphan.jsonl"].sort((a, b) => a.localeCompare(b));
   assert.deepEqual(plan.candidates.map(c => c.path), expected);
   const before = git(["rev-parse", "HEAD"], b.config.repoDir).stdout;
   const result = await b.sync.deleteSessionTree(file(b, "orphan.jsonl"), expected);
-  assert.deepEqual(result, { removed: expected, repoRemoved: 2, skipped: 0 });
+  assert.deepEqual(result, { removed: expected, repoRemoved: expected.length, skipped: 0 });
   assert.notEqual(git(["rev-parse", "HEAD"], b.config.repoDir).stdout, before);
   assert.equal(git(["status", "--porcelain"], b.config.repoDir).stdout, "");
   await b.sync.pull();
-  await assert.rejects(fs.access(file(b, "child.jsonl")));
-  await assert.rejects(fs.access(file(b, "orphan.jsonl")));
-  await assert.rejects(fs.access(file(b, "orphan.jsonl")));
-  await assert.rejects(fs.access(path.join(b.config.repoDir, "sessions", "orphan.jsonl")));
+  for (const relative of expected) {
+    await assert.rejects(fs.access(path.join(b.paths.agentDir, relative)), { code: "ENOENT" });
+    await assert.rejects(fs.access(path.join(b.config.repoDir, relative)), { code: "ENOENT" });
+  }
   await b.sync.push();
   await a.sync.pull();
-  await assert.rejects(fs.access(file(a, "orphan.jsonl")));
-  await fs.access(file(a, "keep.jsonl"));
-  await fs.access(file(a, "unrelated.jsonl"));
-  await assert.rejects(fs.access(file(a, "child.jsonl")));
-  assert.deepEqual(b.config.syncedPaths, ["sessions/keep.jsonl", "sessions/unrelated.jsonl"]);
-  assert.deepEqual(a.config.syncedPaths, ["sessions/keep.jsonl", "sessions/unrelated.jsonl"]);
+  for (const relative of expected) await assert.rejects(fs.access(path.join(a.paths.agentDir, relative)), { code: "ENOENT" });
+  for (const client of [a, b]) {
+    for (const name of ["keep.jsonl", "unrelated.jsonl", unlinked]) await fs.access(file(client, name));
+    assert.deepEqual(client.config.syncedPaths, ["sessions/keep.jsonl", `sessions/${unlinked}`, "sessions/unrelated.jsonl"]);
+  }
 });

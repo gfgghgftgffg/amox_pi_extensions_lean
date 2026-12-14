@@ -441,13 +441,14 @@ test("focus/create cannot escape session-wide holds from another goal, in-flight
 
 test("only full terminal result consumption releases holds, including real saved-result JSON input while paused", async t => {
   const h = harness(t);
-  h.start("a", "Agent");
-  h.end("a", "Agent", { details: { agentId: "agent_a", status: "background" } });
-  h.start("b", "Agent");
-  h.end("b", "Agent", { details: { agentId: "agent_b", status: "background" } });
+  for (const agentId of ["agent_a", "agent_b", "agent_c"]) {
+    h.start(agentId, "Agent");
+    h.end(agentId, "Agent", { details: { agentId, status: "background" } });
+  }
   for (const [key, result, isError] of [
     ["running", fullResult("agent_a", "running"), false],
-    ["queued", fullResult("agent_a", "queued"), false],
+    ["queued", { ...fullResult("agent_a"), details: { agentId: "agent_a", status: "queued" } }, false],
+    ["running-details", { ...text("Running preview"), details: { agentId: "agent_a", status: "running" } }, false],
     ["missing", text('Agent not found: "agent_a".'), false],
     ["aborted-wait", fullResult("agent_a"), true],
   ]) {
@@ -455,28 +456,36 @@ test("only full terminal result consumption releases holds, including real saved
     h.end(key, "get_subagent_result", result, isError);
     blocked(h);
   }
-  // Use the published runtime's actual saved-record fallback, not just a
-  // hand-written result fixture. It returns text with no structured details.
+  // Exercise the pinned runtime's saved-record lookup and the lean router's
+  // forwarding of canonical IDs and statuses for handle lookups.
   const { createSubagentsFacade } = await jiti.import(join(root, "pi-subagents-lean/index.ts"));
   const tools = [], noop = () => undefined;
   createSubagentsFacade()(new Proxy({ registerTool: tool => tools.push(tool), events: { on: noop, emit: noop }, getFlag: noop }, {
     get: (target, key) => key in target ? target[key] : noop,
   }));
   const facade = tools.find(tool => tool.name === "subagent");
-  const branch = ["agent_a", "agent_b"].map((id, index) => ({ type: "custom", customType: "subagents:record", data: {
-    id, type: "Explore", description: "Saved output", status: "completed", result: "Complete saved result", startedAt: 1000, completedAt: 2000,
-    handle: `handle-${index}`,
-  } }));
+  const saved = (id, handle, run) => ({ type: "custom", customType: "subagents:record", data: {
+    id, handle, type: "Explore", description: "Saved output", startedAt: 1000, ...run,
+  } });
+  const completed = { status: "completed", result: "Complete saved result", completedAt: 2000 };
+  const branch = [saved("agent_a", "worker-a", completed), saved("agent_b", "worker-b", completed),
+    saved("agent_c", "worker-c", { status: "queued", background: true })];
   h.ctx.sessionManager.getBranch = () => branch;
-  for (const [key, ref] of [["read-a", "handle-0"], ["read-b", "handle-1"]]) {
+  for (const [key, ref, expectedId, status, output] of [
+    ["read-a", "worker-a", "agent_a", "completed", /Complete saved result/],
+    ["read-b", "worker-b", "agent_b", "completed", /Complete saved result/],
+    ["read-c", "worker-c", "agent_c", "stopped", /stopped when the previous session ended/],
+  ]) {
     if (key === "read-b") Object.assign(h.core.state.goal, { status: "paused", autoContinue: false });
     const args = { op: "result", input: JSON.stringify({ agent_id: ref, verbose: true }) };
     h.start(key, "subagent", args);
     const result = await facade.execute(key, args, undefined, undefined, h.ctx);
-    assert.equal(result.details, undefined);
-    assert.match(result.content[0].text, /Complete saved result/);
+    assert.equal(result.details.agentId, expectedId);
+    assert.equal(result.details.status, status);
+    assert.match(result.content[0].text, output);
     h.end(key, "subagent", result);
     if (key === "read-a") blocked(h);
+    else if (key === "read-b") assert.throws(h.complete, /delegated work is pending/);
   }
   await h.complete();
   assert.equal(h.core.state.goal.status, "paused");
@@ -622,4 +631,36 @@ test("group join cannot release a resumed Agent still queued when an older group
   message.details.status = "completed";
   h.emit("message_end", { message });
   await h.complete();
+});
+
+test("shutdown notices cannot consume current holds, including a queued resume and a fresh launch", async t => {
+  const h = harness(t);
+  const launch = (call, agentId, args = {}) => {
+    h.start(call, "Agent", args);
+    h.end(call, "Agent", { details: { agentId, status: "background" } });
+  };
+  launch("old", "agent-resumed");
+  h.emit("session_shutdown");
+  h.switchSession("session-b");
+  await h.complete(); // a lost run is not carried into the new session's holds
+
+  launch("new-resume", "agent-resumed", { resume: "agent-resumed", run_in_background: true });
+  h.start("fresh", "Agent", { run_in_background: true });
+  const message = notice("agent-resumed", ["agent-fresh"]);
+  Object.assign(message.details, { status: "stopped", lostWork: true });
+  Object.assign(message.details.others[0], { status: "stopped", lostWork: true });
+  h.emit("message_start", { message });
+  h.end("fresh", "Agent", { details: { agentId: "agent-fresh", status: "background" } });
+  h.emit("message_end", { message });
+  blocked(h);
+
+  h.start("queued-check", "get_subagent_result", { agent_id: "agent-resumed" });
+  h.end("queued-check", "get_subagent_result", { ...text("Queued"), details: { agentId: "agent-resumed", status: "queued" } });
+  blocked(h);
+  h.emit("message_end", { message: agentNotice(["agent-resumed", "new-resume"]) });
+  blocked(h); // the fresh launch is still held after both notice events
+  h.start("finished-check", "get_subagent_result", { agent_id: "agent-fresh" });
+  h.end("finished-check", "get_subagent_result", { ...text("Full output"), details: { agentId: "agent-fresh", status: "completed" } });
+  await h.complete();
+  assert.deepEqual(h.dispatches, []);
 });

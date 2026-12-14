@@ -11,6 +11,7 @@ import { promisify } from 'node:util';
 
 const lean = process.argv[2];
 assert(lean, 'Usage: npm run test:pi-native -- <installed lean package directory> [pi executable]');
+const engine = JSON.parse(readFileSync(path.join(lean, 'package.json'), 'utf8')).dependencies['@tintinweb/pi-subagents'];
 // npm exposes pi.cmd on Windows. Launch the workspace CLI with Node without a shell.
 const pi = process.argv[3] || process.execPath;
 const piArgs = [];
@@ -511,7 +512,30 @@ return pipeline(['target'],
   assert.equal((await rpc('prompt', { message: '/test-reload' })).disposition, 'handled');
   const savedFailure = await prompt('Read the same guard failure after reload.', { op: 'result', agent_id: failedId }, 'subagent');
   assert.equal(savedFailure.isError, true, JSON.stringify(savedFailure));
-  assert.deepEqual(savedFailure.result.details, failedResult.result.details);
+  const expectedSaved = { ...failedResult.result.details };
+  if (engine === '0.27.0') {
+    assert.equal(expectedSaved.cost, 0);
+    delete expectedSaved.cost; // Upstream's saved result omits live usage fields.
+  }
+  assert.deepEqual(savedFailure.result.details, expectedSaved);
+
+  const replayInput = id => ({ op: 'workflow', input: JSON.stringify({ resumeFromRunId: id }) });
+  const guardedReplay = await prompt('Try native replay on a saved routed workflow.', replayInput(edited.workflow.id), 'subagent');
+  assert.equal(guardedReplay.isError, true);
+  assert.match(JSON.stringify(guardedReplay.result.content), /Replay routed workflows with task_router workflow/);
+  assert(!requests.slice(stageStart).some(request => request.child));
+  const coldRoutedReplay = await prompt('Try routed replay after reload.', replayInput(edited.workflow.id));
+  assert.equal(coldRoutedReplay.isError, true);
+  assert.match(JSON.stringify(coldRoutedReplay.result.content), /After reload, start a new routed workflow/);
+  assert(!requests.slice(stageStart).some(request => request.child));
+  if (engine === '0.27.0') {
+    const savedNative = await settleWorkflow('Replay a saved ordinary workflow with its original args.', 'subagent', {
+      op: 'workflow', input: JSON.stringify({ resumeFromRunId: native.workflow.id, args: { brief: ordinaryBrief } }),
+    });
+    assert.equal(savedNative.workflow.status, 'completed');
+    assert.equal(savedNative.workflow.result, native.workflow.result);
+    assert(!requests.slice(stageStart).some(request => request.child), 'the native journal should replay after reload');
+  }
 
   // Let the parent settle first so lean uses the JSON pre-settlement entry path.
   writeFileSync(fault, 'delayed');
@@ -662,7 +686,7 @@ return routeAgent('${customCandidate}', 'CUSTOM TEMPLATE REMOVED NESTED');`;
   json('subagents.json', { fallbackSubagent: 'none', packageAgents: ['@gfgghgftgffg/pi-task-router-lean'], rememberAgents: true });
   json('models.json', { providers: { 'test-a': provider('a') } });
   assert.equal((await rpc('prompt', { message: '/test-reload' })).disposition, 'handled');
-  const coldResume = await prompt('Try to continue the saved audit.', resumeArgs, 'subagent');
+  const coldResume = await prompt('Try to continue the saved audit using its ID.', { ...resumeArgs, subagent_type: 'Explore' }, 'subagent');
   assert.equal(coldResume.isError, true, JSON.stringify(coldResume));
   assert.match(JSON.stringify(coldResume.result.content), new RegExp(`cannot resume ${agentId}: the original routed child is no longer live`));
   assert.equal(requests.slice(stageStart).length, 2, 'cold resume must send only the two parent requests');

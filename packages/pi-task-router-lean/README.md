@@ -8,7 +8,7 @@ Route Pi subagents by role, model, thinking level (`effort`), and tool allowlist
 
 - Pi `>=1.7.0`. Custom tool templates require compatible tool registry hooks.
 - Node.js `22.19+`
-- `pi-subagents-lean` (engine `0.26.3`)
+- `pi-subagents-lean` `0.1.29` with `@tintinweb/pi-subagents` pinned to `0.27.0`. Lean installs pinned to engine `0.26.3` are also supported.
 - Optional: `pi-web-access-lean` (for web search)
 
 ## Quick Start

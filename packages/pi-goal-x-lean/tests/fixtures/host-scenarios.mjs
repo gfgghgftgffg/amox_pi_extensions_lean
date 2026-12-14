@@ -82,7 +82,7 @@ if (scenario === "contracts") {
     assert.ok(ext.messageRenderers.has("pi-goal-event") && ext.messageRenderers.has("pi-goal-audit-event"));
   } finally { await facade.close(); }
 } else if (scenario === "lifecycle") {
-  let host = await openHost([facadePath]);
+  let host = await openHost([facadePath], { mode: "tui" });
   let expected, manager;
   try {
     host.profile(initialProfile);

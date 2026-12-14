@@ -55,7 +55,9 @@ For GitHub remotes, use `git@github.com:OWNER/REPO.git`. Network routing, proxie
 /sync-pull
 ```
 
-**3. Delete the current session and its entire descendant tree:**
+**3. Delete the current session and its locally visible descendants**
+
+When using multiple devices, pause writes on the other devices and pull the latest snapshot before checking the deletion preview. Children created elsewhere after your last pull are absent from the preview and can survive a subsequent push.
 
 ```text
 /delete-session
@@ -96,6 +98,7 @@ Requires sync setup and `sessions` in managed paths. Confirmation is enabled by 
 > Sessions, missions, and custom synced paths can contain credentials, tokens, and private code. Always use a **private SSH Git repository**, audit your included paths, and protect both remote repositories and local backups. Private Git hosting does not encrypt files at rest or scrub secrets.
 
 - **Path & session safety** — Paths resolve relative to Pi's agent-data directory without mutating the current working directory. Concurrent edits across devices are not semantically merged; incoming pulls back up and replace differing files, while active sessions are never overwritten or deleted. Restoring a backup applies only currently managed paths.
+- **Subagent session layout** — `@tintinweb/pi-subagents` 0.27.0 stores persisted child sessions in a directory named after the parent session ID beside the parent’s JSONL file by default. Sync preserves relative paths and raw bytes for both `per-parent` and `flat` sessions under managed paths. The default paths are still `sessions` and `missions`. Custom session directories, settings, and separate output transcripts outside managed paths stay local. JSONL `cwd`, `parentSession`, and saved subagent record paths keep their source-machine values. Sync leaves cross-device resume to Pi and pi-subagents. When `sessions` is managed, deletion and prune scan it recursively and use the case-insensitive basenames in `parentSession` links. Folder placement alone cannot establish parentage. Deletion rejects ambiguous matches and prune skips them.
 - **Backup retention** — Backups live in `amox-pi-sync-backups` under the agent-data directory. **Cleanup** deletes complete backup directories only after manual preview and confirmation (default candidates: older than 180 days or beyond the newest 20 backups) — never automatic, and never touching `sessions` or `missions`.
 - **Configuration & migration** — Settings persist in `amox-pi-sync.json`. When absent, legacy `pi-sync-suite.json` is read non-destructively for migration; saving writes `amox-pi-sync.json` and uses an isolated `amox-pi-sync-repo` snapshot directory rather than reusing the legacy repo folder.
 

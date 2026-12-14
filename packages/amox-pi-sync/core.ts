@@ -44,6 +44,7 @@ export type Backup = { id: string; createdAt: string; reason: string; includedPa
 export type BackupSummary = Backup;
 export type SyncResult = { changed: boolean; message: string; files: string[]; backupId?: string };
 export type SessionEntry = { path: string; parentSession?: string; name?: string; bytes?: number; mtimeMs?: number };
+type ScannedSession = SessionEntry & { readableHeader: boolean };
 export type PruneCandidate = { path: string; name: string; bytes: number };
 export type PrunePlan = { candidates: PruneCandidate[]; skipped: number };
 export type PruneResult = { removed: string[]; repoRemoved: number; skipped: number };
@@ -76,6 +77,11 @@ export function validatePath(input: string): string {
   if (clean.split("/").some(p => !p || p === "." || p === ".." || /[. ]$/.test(p) || forbidden.test(p) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(p))) throw new Error(`Forbidden sync path: ${input}`);
   return clean;
 }
+/** Paths discovered on disk or in Git must already use the portable separator. */
+function validateFilePath(relative: string): string {
+  if (relative.includes("\\")) throw new Error(`Unsafe relative path with a literal backslash: ${relative}`);
+  return validatePath(relative);
+}
 function inside(parent: string, child: string): boolean {
   const rel = path.relative(path.resolve(parent), path.resolve(child));
   return rel === "" || (!rel.startsWith(`..${path.sep}`) && rel !== ".." && !path.isAbsolute(rel));
@@ -91,11 +97,7 @@ function baseName(value: string): string {
   const parts = value.replaceAll("\\", "/").split("/");
   return (parts.at(-1) ?? "").toLowerCase();
 }
-/** Pure candidate selection: parent basename + subagent name, iterated to a fixed point. */
-export function selectOrphanSessions(entries: SessionEntry[], options: { activePath?: string; now?: number; recentMs?: number } = {}): PrunePlan {
-  const now = options.now ?? Date.now();
-  const recentMs = options.recentMs ?? SESSION_RECENT_MS;
-  const active = options.activePath?.toLowerCase();
+function indexSessionBasenames(entries: SessionEntry[]): Map<string, SessionEntry[]> {
   const byBase = new Map<string, SessionEntry[]>();
   for (const entry of entries) {
     const base = baseName(entry.path);
@@ -103,6 +105,14 @@ export function selectOrphanSessions(entries: SessionEntry[], options: { activeP
     list.push(entry);
     byBase.set(base, list);
   }
+  return byBase;
+}
+/** Flat and per-parent layouts both carry parentSession links with machine-local paths. */
+export function selectOrphanSessions(entries: SessionEntry[], options: { activePath?: string; now?: number; recentMs?: number } = {}): PrunePlan {
+  const now = options.now ?? Date.now();
+  const recentMs = options.recentMs ?? SESSION_RECENT_MS;
+  const active = options.activePath?.toLowerCase();
+  const byBase = indexSessionBasenames(entries);
   const isRecent = (entry: SessionEntry) => now - (entry.mtimeMs ?? 0) < recentMs;
   const isActive = (entry: SessionEntry) => active !== undefined && entry.path.toLowerCase() === active;
   const parentOf = (entry: SessionEntry) => {
@@ -122,6 +132,7 @@ export function selectOrphanSessions(entries: SessionEntry[], options: { activeP
         if (candidates.has(entry) || isActive(entry)) continue;
         if (protectRecent && isRecent(entry)) continue;
         if (typeof entry.name !== "string" || !ORPHAN_NAME.test(entry.name)) continue;
+        if (byBase.get(baseName(entry.path))!.length !== 1) continue;
         const parent = parentOf(entry);
         if (parent.state === "ambiguous") continue;
         if (parent.state === "missing" || candidates.has(parent.parent)) {
@@ -363,7 +374,7 @@ export class SyncService {
     const pushUrls = (await this.git(["remote", "get-url", "--push", "--all", "origin"])).trim().split(/\r?\n/);
     if (pushUrls.some(url => url !== this.config.repoUrl)) throw new Error("Repository push URL differs from configured SSH URL");
     await this.ensureAttributes();
-    for (const file of (await this.git(["ls-files", "-z"])).split("\0").filter(Boolean)) validatePath(file);
+    for (const file of (await this.git(["ls-files", "-z"])).split("\0").filter(Boolean)) validateFilePath(file);
   }
   private managedPaths(): string[] { return this.config.paths.map(validatePath); }
   private activeSessionRelative(): string | undefined {
@@ -374,7 +385,7 @@ export class SyncService {
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
     const relative = path.relative(this.paths.agentDir, resolved);
     if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return undefined;
-    return validatePath(relative.split(path.sep).join("/"));
+    return validateFilePath(relative.split(path.sep).join("/"));
   }
   private async localFileExists(relative: string): Promise<boolean> {
     const target = path.join(this.paths.agentDir, validatePath(relative));
@@ -389,7 +400,8 @@ export class SyncService {
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
       const first = buffer.subarray(0, bytesRead).toString("utf8").split("\n", 1)[0] ?? "";
       const header = JSON.parse(first);
-      return { parentSession: typeof header?.parentSession === "string" && header.parentSession ? header.parentSession : undefined };
+      if (header?.type !== "session") return undefined;
+      return { parentSession: typeof header.parentSession === "string" && header.parentSession ? header.parentSession : undefined };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT" || error instanceof SyntaxError) return undefined;
       throw error;
@@ -416,29 +428,31 @@ export class SyncService {
       throw error;
     } finally { stream?.destroy(); }
   }
-  private async scanSessionEntries(forTreeDeletion = false): Promise<SessionEntry[]> {
-    if (!this.managedPaths().includes("sessions")) throw new Error("Prune requires \"sessions\" in managed paths");
+  private async scanSessionEntries(forTreeDeletion = false): Promise<ScannedSession[]> {
+    if (!this.managedPaths().includes("sessions")) throw new Error("Session cleanup requires \"sessions\" in managed paths");
     const root = path.join(this.paths.agentDir, "sessions");
     await noLinks(root);
     const rootInfo = await stat(root);
     if (!rootInfo) return [];
     if (!rootInfo.isDirectory()) throw new Error("sessions is not a directory");
-    const entries: SessionEntry[] = [];
-    const visit = async (absolute: string, relative: string): Promise<void> => {
+    const entries: ScannedSession[] = [];
+    const visit = async (relative: string): Promise<void> => {
+      const absolute = path.join(this.paths.agentDir, validateFilePath(relative));
       await noLinks(absolute);
       const info = await stat(absolute);
       if (!info) return;
       if (info.isDirectory()) {
-        for (const child of (await fs.readdir(absolute)).sort()) await visit(path.join(absolute, child), `${relative}/${child}`);
+        for (const child of (await fs.readdir(absolute)).sort()) await visit(`${relative}/${child}`);
         return;
       }
       if (!info.isFile() || !relative.toLowerCase().endsWith(".jsonl")) return;
       const header = await this.readSessionHeader(absolute);
-      if (!header) return;
-      const name = forTreeDeletion || header.parentSession ? await this.readLastSessionName(absolute) : undefined;
-      entries.push({ path: validatePath(`sessions/${relative}`), parentSession: header.parentSession, name, bytes: info.size, mtimeMs: info.mtimeMs });
+      // A partial or invalid header provides no link, but the file still
+      // occupies its basename and can prevent false orphan detection.
+      const name = header && (forTreeDeletion || header.parentSession) ? await this.readLastSessionName(absolute) : undefined;
+      entries.push({ path: relative, parentSession: header?.parentSession, name, bytes: info.size, mtimeMs: info.mtimeMs, readableHeader: header !== undefined });
     };
-    for (const child of (await fs.readdir(root)).sort()) await visit(path.join(root, child), child);
+    for (const child of (await fs.readdir(root)).sort()) await visit(`sessions/${child}`);
     return entries;
   }
   private async stageDeletions(files: string[]): Promise<void> {
@@ -459,8 +473,7 @@ export class SyncService {
   private async listPaths(root: string): Promise<Set<string>> {
     const result = new Set<string>();
     const visit = async (relative: string): Promise<void> => {
-      validatePath(relative);
-      const absolute = path.join(root, relative); await noLinks(absolute);
+      const absolute = path.join(root, validateFilePath(relative)); await noLinks(absolute);
       const info = await stat(absolute); if (!info) return;
       if (info.isDirectory()) { for (const child of (await fs.readdir(absolute)).sort()) await visit(`${relative}/${child}`); }
       else if (info.isFile()) result.add(relative);
@@ -487,8 +500,7 @@ export class SyncService {
   private async collect(root: string, scan = false): Promise<Files> {
     const files: Files = new Map();
     const visit = async (relative: string): Promise<void> => {
-      validatePath(relative);
-      const absolute = path.join(root, relative); await noLinks(absolute);
+      const absolute = path.join(root, validateFilePath(relative)); await noLinks(absolute);
       const info = await stat(absolute); if (!info) return;
       if (info.isDirectory()) { for (const child of (await fs.readdir(absolute)).sort()) await visit(`${relative}/${child}`); }
       else if (info.isFile()) {
@@ -594,7 +606,7 @@ export class SyncService {
     if (!path.isAbsolute(rootSessionFile)) throw new Error("Session tree root must be an absolute path");
     const relative = path.relative(this.paths.agentDir, rootSessionFile).split(path.sep).join("/");
     if (!relative.startsWith("sessions/") || !relative.toLowerCase().endsWith(".jsonl")) throw new Error("Session tree root must be a managed sessions JSONL file");
-    return validatePath(relative);
+    return validateFilePath(relative);
   }
   private async scanDeleteSessionTree(root: string, rejectActive = false): Promise<{ candidates: PruneCandidate[] }> {
     const file = path.join(this.paths.agentDir, root);
@@ -602,14 +614,10 @@ export class SyncService {
     const info = await stat(file);
     if (!info?.isFile()) throw new Error(`Session tree root is missing or not a regular file: ${root}; preview again`);
     const entries = await this.scanSessionEntries(true);
-    const byBase = new Map<string, SessionEntry[]>();
-    for (const entry of entries) {
-      const base = baseName(entry.path);
-      byBase.set(base, [...(byBase.get(base) ?? []), entry]);
-    }
+    const byBase = indexSessionBasenames(entries);
     const rootEntry = entries.find(entry => entry.path === root);
-    if (!rootEntry) throw new Error(`Session tree root has no readable header: ${root}`);
-    const selected = new Set([rootEntry]);
+    if (!rootEntry?.readableHeader) throw new Error(`Session tree root has no readable header: ${root}`);
+    const selected = new Set<SessionEntry>([rootEntry]);
     let changed = true;
     while (changed) {
       changed = false;
@@ -631,6 +639,19 @@ export class SyncService {
     return {
       candidates: sorted.map(entry => ({ path: entry.path, name: entry.name || entry.path, bytes: Math.max(0, entry.bytes ?? 0) })),
     };
+  }
+  private async snapshotSessionFiles(candidates: PruneCandidate[]): Promise<string[]> {
+    // Validate every snapshot target before removing any of them.
+    const repoRemoved: string[] = [];
+    for (const candidate of candidates) {
+      const file = path.join(this.config.repoDir, validateFilePath(candidate.path));
+      await noLinks(file);
+      const info = await stat(file);
+      if (!info) continue;
+      if (!info.isFile()) throw new Error(`Not a regular file in snapshot: ${candidate.path}`);
+      repoRemoved.push(candidate.path);
+    }
+    return repoRemoved;
   }
   /** Read-only preview; active files may be previewed. Paths are agent-relative, as in prune. */
   async planDeleteSessionTree(rootSessionFile: string): Promise<{ candidates: PruneCandidate[] }> {
@@ -657,16 +678,7 @@ export class SyncService {
     if ((await this.git(["diff", "--cached", "--name-only"])).trim()) throw new Error("Repository has staged changes; run Push or resolve them before deleting");
     if ((await this.git(["status", "--porcelain"])).trim()) throw new Error("Repository has uncommitted changes; run Push or resolve them before deleting");
     await recheck();
-    // Validate every snapshot target before removing any of them.
-    const repoRemoved: string[] = [];
-    for (const candidate of candidates) {
-      const file = path.join(this.config.repoDir, candidate.path);
-      await noLinks(file);
-      const info = await stat(file);
-      if (!info) continue;
-      if (!info.isFile()) throw new Error(`Not a regular file in snapshot: ${candidate.path}`);
-      repoRemoved.push(candidate.path);
-    }
+    const repoRemoved = await this.snapshotSessionFiles(candidates);
     for (const relative of repoRemoved) await fs.rm(path.join(this.config.repoDir, relative));
     if (repoRemoved.length) {
       onProgress("committing the snapshot deletion");
@@ -717,17 +729,8 @@ export class SyncService {
     await this.ensureRepo();
     if ((await this.git(["diff", "--cached", "--name-only"])).trim()) throw new Error("Repository has staged changes; run Push or resolve them before pruning");
     if ((await this.git(["status", "--porcelain"])).trim()) throw new Error("Repository has uncommitted changes; run Push or resolve them before pruning");
-    const repoRemoved: string[] = [];
-    for (const candidate of selected) {
-      const relative = validatePath(candidate.path);
-      const file = path.join(this.config.repoDir, relative);
-      await noLinks(file);
-      const info = await stat(file);
-      if (!info) continue;
-      if (!info.isFile()) throw new Error(`Not a regular file in snapshot: ${relative}`);
-      await fs.rm(file);
-      repoRemoved.push(relative);
-    }
+    const repoRemoved = await this.snapshotSessionFiles(selected);
+    for (const relative of repoRemoved) await fs.rm(path.join(this.config.repoDir, relative));
     if (repoRemoved.length) {
       await this.stageDeletions(repoRemoved);
       await this.git(["commit", "-m", `amox-pi-sync: prune ${repoRemoved.length} orphan subagent session(s)`]);
@@ -912,8 +915,7 @@ export class SyncService {
     validate(this.config, this.paths);
     const hash = createHash("sha256");
     const visit = async (relative: string): Promise<void> => {
-      validatePath(relative);
-      const absolute = path.join(this.paths.agentDir, relative); await noLinks(absolute);
+      const absolute = path.join(this.paths.agentDir, validateFilePath(relative)); await noLinks(absolute);
       const info = await stat(absolute); if (!info) return;
       if (info.isDirectory()) {
         for (const child of (await fs.readdir(absolute)).sort()) await visit(`${relative}/${child}`);

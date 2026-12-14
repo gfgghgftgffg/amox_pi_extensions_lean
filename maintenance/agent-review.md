@@ -2,6 +2,12 @@
 
 Reverse-chronological source-review log for upstream upgrades, lean-author deltas, and local fork adaptations across the monorepo (newest entries first).
 
+## Subagents 0.26.3 → 0.27.0 and Goal X 0.36.1 → 0.36.2
+
+- Checked saved workflow records, structured result details, shutdown notifications and headless task confirmation. Tested the Router with both engine pins on Pi 1.7.0.
+- Verified mixed flat and per-parent layouts with two local Git clients. Sync retains the original JSONL paths. A child created remotely after the last pull can survive a local deletion.
+- Verified the replay guard against a session where a routed workflow settled on a sibling branch. Session-wide ownership blocks native replay. Routed replay still requires launch context on the current branch.
+
 ## pi-goal-x 0.36.0 → 0.36.1
 
 - Compared the exact SHA-512-recorded npm publications in `sources.json`, not Git HEAD `4681f0c90180ff6f06a60af45271c9aaf7665669`. No packaged changelog. `package.json` adds `test:release`, not a runtime dependency; the Pi entrypoint, peers and Node floor are unchanged. The compiled shell follows the renamed engine chunk, and the engine's command and completion chunks resolve the new verification helper. The TypeScript installer, lazy `_goalCore` publication before event replay, and delegated filter-only path are unchanged.

@@ -12,14 +12,16 @@ export const CONTEXT = Symbol.for('@gfgghgftgffg/pi-subagents-lean.context.v1');
 const PENDING = Symbol.for('task-router.native.pending.v1');
 const pending = () => (globalThis[PENDING] ??= new Map());
 const FAILURE_ENTRY = 'task-router:guard-failure';
+const WORKFLOW_ENTRY = 'task-router:routed-workflow';
 const LEAN_RECORD = 'subagents:record';
+const GUARD_ENTRIES = new Set([FAILURE_ENTRY, WORKFLOW_ENTRY, LEAN_RECORD]);
 const BRIEF = /^Task Router dispatch ([0-9a-f-]{36})\n/;
 const WORKFLOW_BRIEF = /^Task Router workflow ([0-9a-f-]{36}) ([^\s]+) ([0-9a-f]{64})(?: (structured))?\n/;
 const WORKFLOW_ID = /^wf_[a-z0-9-]{6,}$/;
 const WORKFLOW_SCOPE = Symbol.for('task-router.native.workflow-scope.v1');
 const workflowScope = () => (globalThis[WORKFLOW_SCOPE] ??= new AsyncLocalStorage());
 const EXECUTOR = 'subagent';
-const ENGINE_VERSION = '0.26.3';
+const ENGINE_PACKAGE = '@tintinweb/pi-subagents';
 const failedStatuses = new Set(['aborted', 'stopped', 'error']);
 const result = (text, details = {}, isError = false) => ({ content: [{ type: 'text', text }], details, ...(isError && { isError }) });
 
@@ -81,18 +83,20 @@ export function loadSnapshot(agentDir) {
   }
 }
 
-function executorProblem(pi, ctx) {
+function executorProblem(pi, active) {
   const tool = pi.getAllTools().find(({ name }) => name === EXECUTOR);
-  if (!tool || !ctx.tools.some(({ name }) => name === EXECUTOR)) {
+  if (!tool || !active) {
     return 'Task Router requires the active pi-subagents-lean subagent tool.';
   }
   try {
     const root = path.dirname(realpathSync(tool.sourceInfo.path));
     const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
-    if (pkg.name === PI_RUNTIME && pkg.dependencies?.['@tintinweb/pi-subagents'] === ENGINE_VERSION
+    const engine = pkg.dependencies?.[ENGINE_PACKAGE];
+    const supported = engine === '0.26.3' || (engine === '0.27.0' && pkg.version === '0.1.29');
+    if (pkg.name === PI_RUNTIME && supported
       && globalThis[CONTEXT]?.version === 1 && typeof globalThis[CONTEXT].isChildSession === 'function') return;
   } catch { /* Report the incompatible source below. */ }
-  return `Task Router requires ${PI_RUNTIME} with engine ${ENGINE_VERSION}; found subagent from ${tool.sourceInfo?.path ?? 'unknown source'}.`;
+  return `Task Router requires ${PI_RUNTIME} with engine 0.26.3 or lean 0.1.29 with engine 0.27.0. Found subagent from ${tool.sourceInfo?.path ?? 'unknown source'}.`;
 }
 
 function effectiveRoute(choice, ctx, getSupportedThinkingLevels) {
@@ -124,7 +128,7 @@ function coldBrief(role, instructions, task = '') {
 const helpTopics = {
   choices: "op: \"choices\" discovers configured roles and candidates. Accepts `role` only (do not pass `task`, `candidate`, or `input` filters).\n\n- Omit `role` to list available roles and their optional descriptions.\n- Pass `role` to list full candidate IDs, `when` hints, and provider info (`provider: null` inherits the active parent provider at launch).\n- For `reasoning`, the response also includes `parent.model` and `parent.thinking`.\n\nExamples:\n- task_router({ op: \"choices\" })\n- task_router({ op: \"choices\", role: \"search\" })",
   run: "Pass candidate (full ID from choices) and task (self-contained brief with cwd/ref, scope, sources, constraints, acceptance checks and stop condition). Optional input JSON: background (boolean, default true), isolation (off or worktree), name (agent handle), max_turns (positive integer). Wait for completion and use subagent result with the run ID. Continue a live child with subagent run and resume in its input.",
-  workflow: "Read `task_router({ op: \"help\", input: \"guide\" })` before authoring a workflow, and `subagent({ op: \"help\", input: \"workflow\" })` for native script syntax.\n\n- Use `op: \"workflow\"` when repeated steps, handoffs, and failure rules are known up front and batching or pipelining helps. Prefer direct `run` for exploration or changing scope. Ordinary `subagent` workflows are separate and require an explicit user request.\n- Pass a JSON string in `input`: `{ script | scriptPath | name, candidates, args?, resumeFromRunId? }`.\n  - `candidates`: full IDs of every candidate the script may call.\n  - `resumeFromRunId`: replay a settled workflow in the same session (omitted source, candidates, and args carry over).\n- Script rules: start with `export const meta = { name, description }`; call `routeAgent(candidateId, brief, opts?)` instead of routed `agent()`, composed with native `parallel` and `pipeline`.\n  - `opts`: `label`, `phase`, `isolation`, `gate`, `disallowedTools`, `schema`.\n  - Check `agentError(label)` when `routeAgent` returns `null`. For one-level nested saved workflows, call `workflow(name, args)` or `workflow({ scriptPath }, args)` and `const route = routeAgent.withAgent(agent)` for native phase grouping.\n- Tracking: wait for the workflow completion notification for results (do not call `subagent result` on workflow task IDs). Inspect routes and failed steps in `/agents → Workflows`. Workflow completion is separate from independent verification.",
+  workflow: "Read `task_router({ op: \"help\", input: \"guide\" })` before authoring a workflow, and `subagent({ op: \"help\", input: \"workflow\" })` for native script syntax.\n\n- Use `op: \"workflow\"` when repeated steps, handoffs, and failure rules are known up front and batching or pipelining helps. Prefer direct `run` for exploration or changing scope. Ordinary `subagent` workflows are separate and require an explicit user request.\n- Pass a JSON string in `input`: `{ script | scriptPath | name, candidates, args?, resumeFromRunId? }`.\n  - `candidates`: full IDs of every candidate the script may call.\n  - `resumeFromRunId`: replay a settled workflow on the current branch before reload (omitted source, candidates, and args carry over). Start a new routed workflow after reload.\n- Script rules: start with `export const meta = { name, description }`; call `routeAgent(candidateId, brief, opts?)` instead of routed `agent()`, composed with native `parallel` and `pipeline`.\n  - `opts`: `label`, `phase`, `isolation`, `gate`, `disallowedTools`, `schema`.\n  - Check `agentError(label)` when `routeAgent` returns `null`. For one-level nested saved workflows, call `workflow(name, args)` or `workflow({ scriptPath }, args)` and `const route = routeAgent.withAgent(agent)` for native phase grouping.\n- Tracking: wait for the workflow completion notification for results (do not call `subagent result` on workflow task IDs). Inspect routes and failed steps in `/agents → Workflows`. Workflow completion is separate from independent verification.",
 };
 
 function parseOptions(op, input, keys) {
@@ -334,11 +338,13 @@ function leanArgs(input) {
 function branchGuards() {
   const failures = new Map();
   const routed = new Set();
+  const workflows = new Set();
   let leaf = null;
   function clear() {
     leaf = null;
     failures.clear();
     routed.clear();
+    workflows.clear();
   }
   function refresh(manager) {
     const next = manager.getLeafId();
@@ -349,7 +355,7 @@ function branchGuards() {
       const entry = manager.getEntry(cursor);
       // Like Pi getBranch(), keep the reachable suffix of a recovered session.
       if (!entry) break;
-      if (entry.type === 'custom' && (entry.customType === FAILURE_ENTRY || entry.customType === LEAN_RECORD)) {
+      if (entry.type === 'custom' && GUARD_ENTRIES.has(entry.customType)) {
         changes.push(entry);
       }
       cursor = entry.parentId;
@@ -359,12 +365,13 @@ function branchGuards() {
     for (const { customType, data } of changes.reverse()) {
       if (!data?.id) continue;
       if (customType === FAILURE_ENTRY) failures.set(data.id, data.error);
+      else if (customType === WORKFLOW_ENTRY) workflows.add(data.id);
       else if (reserved(data.type)) routed.add(data.id);
       else routed.delete(data.id);
     }
     leaf = next;
   }
-  return { clear, refresh, failures, routed };
+  return { clear, refresh, failures, routed, workflows };
 }
 
 const LOOKUP_TIMEOUT = Symbol('agent lookup timeout');
@@ -390,10 +397,25 @@ export function installRouter(pi, host) {
   const guards = branchGuards();
   const runs = new Map();
   const routedWorkflows = new Map();
+  // A workflow may settle on a sibling branch. Its saved terminal record can
+  // be replayed there after reload, even though the launch marker is elsewhere.
+  // Session-wide ownership can only deny native replay, never authorize it.
+  let savedWorkflowIds;
+  function ownsWorkflow(manager, id) {
+    if (routedWorkflows.has(id)) return true;
+    if (!savedWorkflowIds) {
+      const ids = new Set();
+      for (const entry of manager.getEntries()) {
+        if (entry.type === 'custom' && entry.customType === WORKFLOW_ENTRY && entry.data?.id) ids.add(entry.data.id);
+      }
+      savedWorkflowIds = ids;
+    }
+    return savedWorkflowIds.has(id);
+  }
   const inlineSources = new Map();
 
-  // The child ALS is active during factory activation, but not during bound
-  // session_start in engine 0.26.3. On the parent, wait for all factories.
+  // The child ALS is active during factory activation. On the parent, wait
+  // for all factories before rechecking the context during session_start.
   const isChild = () => {
     const service = globalThis[CONTEXT];
     return service?.version === 1 && typeof service.isChildSession === 'function' && service.isChildSession() === true;
@@ -435,10 +457,12 @@ export function installRouter(pi, host) {
     guards.clear();
     runs.clear();
     routedWorkflows.clear();
+    savedWorkflowIds = undefined;
     inlineSources.clear();
   });
   pi.on('session_start', (_event, ctx) => {
     guards.clear();
+    savedWorkflowIds = undefined;
     child = isChild();
     if (child) return;
     snapshot = loadSnapshot(host.getAgentDir());
@@ -471,9 +495,10 @@ export function installRouter(pi, host) {
     if (event.input.op === 'workflow') {
       const resumeFromRunId = leanArgs(event.input).resumeFromRunId;
       const resumeId = typeof resumeFromRunId === 'string' ? resumeFromRunId.trim() : undefined;
-      if (routedWorkflows.has(resumeId)
+      if (!resumeId) return;
+      if (ownsWorkflow(ctx.sessionManager, resumeId)
           && !(event.parentToolCallId && workflowScope().getStore()?.resumeFromRunId === resumeId)) {
-        return { block: true, reason: 'Replay routed workflows with task_router workflow and resumeFromRunId.' };
+        return { block: true, reason: 'Replay routed workflows with task_router workflow and resumeFromRunId. After reload, start a new routed workflow.' };
       }
       return;
     }
@@ -487,14 +512,15 @@ export function installRouter(pi, host) {
     }
     const id = args.resume;
     const run = runs.get(id);
-    if (!run && !reserved(args.subagent_type)) {
-      guards.refresh(ctx.sessionManager);
-      if (!guards.routed.has(id)) return;
-    }
+    guards.refresh(ctx.sessionManager);
+    if (!run && !reserved(args.subagent_type) && !guards.routed.has(id)) return;
     const refusal = reason => ({ block: true, reason: `Task Router cannot resume ${id}: ${reason}` });
     if (!run) return refusal('the original routed child is no longer live. Its saved result retains this ID.');
     if (run.error) return refusal(run.error);
     if (!run.actual) return refusal('the original route has not been verified.');
+    if (!guards.routed.has(id)) return refusal('the original routed child is not on the current branch.');
+    const unavailable = executorProblem(pi, pi.getActiveTools().includes(EXECUTOR));
+    if (unavailable) return refusal(unavailable);
     if (settingsError || !strictFallback()) return refusal(settingsError ?? 'set fallbackSubagent to none and reload.');
     try {
       check(run.type, ctx);
@@ -502,7 +528,7 @@ export function installRouter(pi, host) {
     } catch (error) { return refusal(error.message); }
     const agent = await liveAgent(pi, id);
     if (agent === LOOKUP_TIMEOUT) return refusal('live agent lookup timed out; retry the resume.');
-    if (agent?.type !== run.type || !['completed', 'steered'].includes(agent.status)) {
+    if (agent?.saved === true || agent?.type !== run.type || !['completed', 'steered'].includes(agent.status)) {
       return refusal('the original child is not available for live continuation.');
     }
   });
@@ -566,7 +592,7 @@ export function installRouter(pi, host) {
     const options = parseRunOptions(params.input);
     const choice = snapshot.candidates.get(params.candidate);
     if (!choice) return result(`Unknown candidate '${params.candidate ?? ''}' in ${snapshot.filename}; use choices for full IDs.`, {}, true);
-    const unavailable = executorProblem(pi, ctx);
+    const unavailable = executorProblem(pi, ctx.tools.some(({ name }) => name === EXECUTOR));
     if (unavailable) return result(unavailable, {}, true);
     if (settingsError) return result(settingsError, {}, true);
     if (!strictFallback()) {
@@ -631,14 +657,19 @@ export function installRouter(pi, host) {
     if (Object.keys(params).some(key => !['op', 'input'].includes(key))) {
       return result('workflow only accepts input JSON.', {}, true);
     }
-    const unavailable = executorProblem(pi, ctx);
+    const unavailable = executorProblem(pi, ctx.tools.some(({ name }) => name === EXECUTOR));
     if (unavailable || settingsError) return result(unavailable ?? settingsError, {}, true);
     if (!strictFallback()) return result('Set fallbackSubagent to "none" and /reload before using routed workflows.', {}, true);
     if (runtimeSettings?.workflowsEnabled === false) return result('Lean workflows are disabled in the effective subagents.json.', {}, true);
     const input = parseWorkflow(params.input);
     const { resumeFromRunId } = input;
     const prior = routedWorkflows.get(resumeFromRunId);
-    if (resumeFromRunId && !prior) throw new Error(`No routed workflow '${resumeFromRunId}' in this session.`);
+    if (resumeFromRunId) {
+      guards.refresh(ctx.sessionManager);
+      if (!prior || !guards.workflows.has(resumeFromRunId)) {
+        throw new Error(`No routed workflow '${resumeFromRunId}' in this session and branch. After reload, start a new routed workflow.`);
+      }
+    }
     const source = workflowSource(input) ?? prior?.source;
     if (!source) throw new Error('workflow requires script, scriptPath or a saved name.');
     const candidates = input.candidates ?? prior?.candidates;
@@ -678,14 +709,19 @@ export function installRouter(pi, host) {
     // Lean also reports authoring errors and a missing workflow tool as text
     // without isError. A native task ID is the launch receipt.
     const taskId = upstream.details?.taskId;
-    if (outcome.isError || upstream.isError || !taskId) return { ...upstream, isError: true };
+    if (outcome.isError || upstream.isError || typeof taskId !== 'string' || !WORKFLOW_ID.test(taskId)) {
+      return { ...upstream, isError: true };
+    }
     // Share identical inline source without sharing arguments or replay tokens.
     let savedSource = resolved.path ? { scriptPath: resolved.path } : source;
     if (source.script !== undefined) {
       if (!inlineSources.has(source.script)) inlineSources.set(source.script, source);
       savedSource = inlineSources.get(source.script);
     }
+    // Record ownership for the replay guard across reloads. Keep replay inputs
+    // and authorization in memory, where they are tied to this activation.
     routedWorkflows.set(taskId, { source: savedSource, candidates, args, token });
+    pi.appendEntry(WORKFLOW_ENTRY, { id: taskId });
     return {
       ...upstream,
       content: upstream.content.map(block => block.type === 'text' ? {

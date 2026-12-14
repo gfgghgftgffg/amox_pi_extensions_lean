@@ -1,6 +1,31 @@
 # Local upstream maintenance
 
-Base: 80d21dfaeddecf33c389e83078a7fdbcb442823e
+Base: 966bf1368b9cefe55f33f905949235740ff4350f
+Release after human merge: @gfgghgftgffg/pi-subagents-lean@0.1.29
+Release after human merge: @gfgghgftgffg/pi-goal-x-lean@0.1.14
+Release after human merge: @gfgghgftgffg/amox-pi-sync@0.1.17
+Release after human merge: @gfgghgftgffg/pi-task-router-lean@0.1.4
+
+<!-- amox-release-summary:@gfgghgftgffg/pi-subagents-lean@0.1.29:start -->
+- Subagents 0.27.0 groups new child sessions by parent ID. Existing sessions stay in place. Set `sessionLayout` to `flat` to keep the old layout.
+- Workflow replay looks up saved runs on the current branch. Minimal callers without a session manager can still validate scripts.
+<!-- amox-release-summary:@gfgghgftgffg/pi-subagents-lean@0.1.29:end -->
+
+<!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.14:start -->
+- Goal X 0.36.2 continues in the same turn after task confirmation in print and JSON modes.
+- Goal now reads structured Subagents results. Queued work keeps the goal waiting, and a shutdown notice for an earlier run cannot release a newer one.
+<!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.14:end -->
+
+<!-- amox-release-summary:@gfgghgftgffg/amox-pi-sync@0.1.17:start -->
+- Sync preserves flat and nested child sessions together. It keeps the paths in saved records unchanged, so workflow recovery still requires access to the referenced files.
+- Cleanup skips ambiguous names and protects unreadable parents. Pull changes from other devices before previewing a session tree deletion.
+<!-- amox-release-summary:@gfgghgftgffg/amox-pi-sync@0.1.17:end -->
+
+<!-- amox-release-summary:@gfgghgftgffg/pi-task-router-lean@0.1.4:start -->
+- Task Router supports Subagents Lean 0.1.29 with engine 0.27.0 and retains compatibility with engine 0.26.3.
+- Routed workflows stay protected when they finish on another branch. Start a new routed workflow after reload. Ordinary workflows can still use native replay.
+<!-- amox-release-summary:@gfgghgftgffg/pi-task-router-lean@0.1.4:end -->
+
 Release after verified merge: @gfgghgftgffg/pi-goal-x-lean@0.1.13
 Release after human merge: @gfgghgftgffg/amox-pi-freehand@0.2.1
 Release after human merge: @gfgghgftgffg/pi-task-router-lean@0.1.3

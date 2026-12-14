@@ -1,6 +1,6 @@
 # Pi 原生 Task Router
 
-要求 Pi 1.7.0 或更高版本、`@gfgghgftgffg/pi-subagents-lean`（引擎 `@tintinweb/pi-subagents@0.26.3`）和 Node.js 22.19+。联网检索使用独立的 `pi-web-access-lean`，仅检索模板需要它。
+要求 Pi 1.7.0 或更高版本、Node.js 22.19+，以及 `@gfgghgftgffg/pi-subagents-lean` `0.1.29`（引擎固定为 `@tintinweb/pi-subagents@0.27.0`）。仍支持引擎固定为 `0.26.3` 的 lean 版本。联网检索使用独立的 `pi-web-access-lean`，仅检索模板需要它。
 
 ## 安装并初始化
 
@@ -101,7 +101,7 @@ task_router({ op: "choices", role: "audit" })
 task_router({ op: "run", candidate: "audit:risky", task: "独立验收……包含工作目录、基线、实际 diff、验收和停止条件" })
 ```
 
-`run` 默认在后台执行。通过 `input` JSON 字符串传入可选项。`background: false` 等待结果，`name` 为子 Agent 命名，`max_turns` 设置回合上限，`isolation: "worktree"` 从已提交的 HEAD 开独立工作目录。有效的 lean 设置禁用 worktree 时，Router 会拒绝该请求。记录返回的 lean run ID，用 `subagent` 的 `result` 读取结果，或用 `steer` 向仍在运行的子会话补充信息。编码返修使用 `subagent` 的 `op: "run"`，在 `input` JSON 中设置 `resume` 为原 ID。Router 仅允许已核验路由的原子会话仍在内存时续聊，保留 ID、模型和思考档位。原会话已被清理或 `/reload` 后，续聊会明确拒绝，已保存的结果仍可用原 ID 查询。父线程按 Skill 管理总并发、共享目录的单 writer、独立验收及返修。Router 的 `max_concurrent` 和 `max_coding_repairs` 是父线程协调上限，lean 另行执行自身并发限制。
+`run` 默认在后台执行。通过 `input` JSON 字符串传入可选项。`background: false` 等待结果，`name` 为子 Agent 命名，`max_turns` 设置回合上限，`isolation: "worktree"` 从已提交的 HEAD 开独立工作目录。有效的 lean 设置禁用 worktree 时，Router 会拒绝该请求。记录返回的 lean run ID，用 `subagent` 的 `result` 读取结果，或用 `steer` 向仍在运行的子会话补充信息。编码返修使用 `subagent` 的 `op: "run"`，在 `input` JSON 中设置 `resume` 为原 ID。Router 仅允许续聊当前分支上已核验路由且仍在内存中的原子会话，保留 ID、模型和思考档位。原会话已被清理或 `/reload` 后，续聊会明确拒绝，已保存的结果仍可用原 ID 查询。父线程按 Skill 管理总并发、共享目录的单 writer、独立验收及返修。Router 的 `max_concurrent` 和 `max_coding_repairs` 是父线程协调上限，lean 另行执行自身并发限制。
 
 随包 `routing.toml` 的同名模板配置如下，均包含 `codemode`：
 
@@ -137,7 +137,7 @@ task_router({ op: "workflow", input: JSON.stringify({
 
 原生 `workflow(name, args)` 或 `workflow({ scriptPath }, args)` 可嵌套调用一层保存的脚本。子脚本可以直接调用 `routeAgent()`，候选须由外层启动声明，运行和自动标签计数也共用。需要路由步骤跟随子脚本自己的原生阶段分组时，在子脚本中用 `const route = routeAgent.withAgent(agent)`，再用 `route(...)` 派发。
 
-在同一会话用 `task_router({ op: "workflow", input: JSON.stringify({ resumeFromRunId: "wf_…" }) })` 重放一次已结束的 Router workflow。省略的脚本来源、候选和 `args` 沿用原调用。文件来源会重新读取，也可显式指定修改后的来源。lean 复用开头连续且未变化的成功步骤，从第一个变化或失败的步骤开始重新执行。Router 会重新核验候选。角色职责、模板或选档变化会使对应步骤重新执行。重放和按 `label` 续聊是两个入口，lean 对包含子会话续聊的脚本保留其原生 journal 规则。`/reload` 后重新启动 workflow。
+在同一次加载的会话和当前分支上，用 `task_router({ op: "workflow", input: JSON.stringify({ resumeFromRunId: "wf_…" }) })` 重放一次已结束的 Router workflow。省略的脚本来源、候选和 `args` 沿用原调用。文件来源会重新读取，也可显式指定修改后的来源。lean 复用开头连续且未变化的成功步骤，从第一个变化或失败的步骤开始重新执行。Router 会重新核验候选。角色职责、模板或选档变化会使对应步骤重新执行。重放和按 `label` 续聊是两个入口，lean 对包含子会话续聊的脚本保留其原生 journal 规则。`/reload` 或重启 Pi 后，请重新启动路由 workflow。引擎 0.27.0 支持通过 `subagent` 重放普通 workflow 的已保存 journal（如有参数，请重传原 `args`）。路由 workflow 的 ID 会写入会话，Router 据此拒绝通过 `subagent` 重放。
 
 省略 `label` 时，Router 按每个候选在该 workflow 内的无标签调用顺序生成标签，例如 `audit:risky#1`、`audit:risky#2`。用各自的标签调用 `agentError(label)` 可查询并行子任务的失败原因。显式 `label` 原样交给 lean。需要按固定名称续聊时，指定唯一的显式标签供 `agent(prompt, { resume: label })` 使用。
 
@@ -145,7 +145,7 @@ Workflow 始终后台运行。根据 `details.taskId` 等待 lean 完成通知�
 
 保持总并发协调上限，计入与直接子任务重叠的 workflow 阶段。`pipeline` 可重叠处理多个输入，应分批给定输入量。共享目录始终只有一个 writer。使用原生 `isolation: "worktree"` 前核对 lean 的有效设置与提交基线。`gate` 由 lean 在宿主执行，权限与子 Agent 工具白名单分开，仍需独立验收。
 
-此路由接入使用 lean 引擎 0.26.3。`workflowsEnabled: false` 时仍可用直接派发，需按有效 lean 设置判断 workflow 能否启动。`subagent` 的 `op: "help", input: "workflow"` 可查询这套原生 API。
+`workflowsEnabled: false` 时仍可用直接派发，需按有效 lean 设置判断 workflow 能否启动。`subagent` 的 `op: "help", input: "workflow"` 可查询这套原生 API。
 
 ## 开发与验证
 
@@ -154,6 +154,6 @@ npm test
 npm run test:pi-native -- /path/to/installed/pi-subagents-lean
 ```
 
-`npm test` 使用本地夹具验证配置、执行边界和既有宿主回归。真实入口验证脚本在临时 home 和 agent 目录注册本包及指定的 lean，通过 Pi 的 RPC、JSON 模式和回环 mock provider 执行。第二个可选参数为 Pi 可执行文件。它检查首轮声明、reload、模板冲突、真实子会话的工具和档位、直接续聊与失败通知，以及原生流水线中的候选、并行子任务、普通 lean workflow 和路由失败对依赖阶段的影响。请求、workflow RPC 状态和通知保留在探针输出的临时目录中。
+`npm test` 使用本地夹具验证配置、执行边界和既有宿主回归。真实入口验证脚本在临时 home 和 agent 目录注册本包及指定的 lean，通过 Pi 的 RPC、JSON 模式和回环 mock provider 执行。第二个可选参数为 Pi 可执行文件。它检查首轮声明、reload、模板冲突、真实子会话的工具和档位、直接续聊与失败通知，以及原生流水线中的候选、并行子任务、普通 lean workflow 和路由失败对依赖阶段的影响。0.27.0 探针验证 reload 后普通 workflow 可以从 journal 重放，并检查路由 workflow 的重放守卫。请求、workflow RPC 状态和通知保留在探针输出的临时目录中。
 
 探针检查候选和模板 reload 后首轮工具声明仍相同。它实派新增模板，验证删去的工具无法直接或经 codemode 调用，再删除模板并检查旧候选已失效。首轮只包含高频字段和简短路由指引。候选详单、操作帮助和完整协作规则都按需加载。回环验证覆盖实际发出的模型 ID 和 reasoning effort。模型选档行为、费用和账号服务可达性需用实际账户单独验证。

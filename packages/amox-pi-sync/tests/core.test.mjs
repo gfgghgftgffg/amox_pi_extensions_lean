@@ -548,6 +548,72 @@ test("planPruneSessions reads the last session_info and reports recent candidate
   assert.equal(plan.skipped, 1);
   assert.equal(f.calls.length, 0, "preview must not touch Git");
 });
+test("prune protects duplicate basenames and children of unreadable parents across layouts", async t => {
+  const f = await fixture(t);
+  const dir = f.paths.agentDir;
+  const root = await writeSession(f, dir, "sessions/--project--/root.jsonl", undefined, []);
+  await writeSession(f, dir, "sessions/--project--/root-id/duplicate.jsonl", "/other/missing.jsonl", ["coding#abcd1234"]);
+  const collision = await f.write(dir, "sessions/--project--/DUPLICATE.jsonl", "partial header");
+  await writeSession(f, dir, "sessions/--project--/root-id/child-id/linked.jsonl", "/other/duplicate.jsonl", ["coding#abcd1235"]);
+  await f.write(dir, "sessions/--project--/root-id/partial.jsonl", '{"type":"session"');
+  await writeSession(f, dir, "sessions/--project--/flat-child.jsonl", "/other/partial.jsonl", ["coding#abcd1236"]);
+  const linked = "sessions/--project--/root-id/tree-child.jsonl";
+  await writeSession(f, dir, linked, "/other/root.jsonl", []);
+  assert.deepEqual((await f.service.planPruneSessions()).candidates, []);
+  assert.deepEqual((await f.service.planDeleteSessionTree(root)).candidates.map(c => c.path).sort(), [linked, "sessions/--project--/root.jsonl"].sort());
+  await writeSession(f, dir, "sessions/--project--/root-id/duplicate.jsonl", "/other/root.jsonl", ["coding#abcd1234"]);
+  await assert.rejects(f.service.planDeleteSessionTree(root), /Ambiguous session basename: duplicate\.jsonl/);
+  await assert.rejects(f.service.planDeleteSessionTree(collision), /no readable header/);
+  assert.equal(f.calls.length, 0);
+});
+
+test("literal backslashes in session filenames cannot alias per-parent paths", { skip: process.platform === "win32" }, async t => {
+  const f = await fixture(t);
+  const dir = f.paths.agentDir;
+  const nested = await writeSession(f, dir, "sessions/--project--/root-id/child.jsonl", "/other/root.jsonl", []);
+  const alias = await writeSession(f, dir, String.raw`sessions/--project--/root-id\child.jsonl`, "/other/missing.jsonl", ["coding#abcd1234"]);
+  for (const action of [
+    () => f.service.planDeleteSessionTree(alias),
+    () => f.service.planDeleteSessionTree(nested),
+    () => f.service.planPruneSessions(),
+    () => f.service.push(),
+    () => f.service.fingerprint(),
+  ]) await assert.rejects(action(), /literal backslash/);
+  await fs.access(nested);
+  await fs.access(alias);
+  assert.ok(!f.calls.some(call => call.args.includes("add")));
+});
+
+test("nested symlink directories cannot extend session cleanup outside managed paths", async t => {
+  const f = await fixture(t);
+  const parent = await writeSession(f, f.paths.agentDir, "sessions/--project--/root.jsonl", undefined, []);
+  const outside = await writeSession(f, f.root, "custom/child.jsonl", "/other/root.jsonl", ["coding#abcd1234"]);
+  const nestedDir = path.join(path.dirname(parent), "root-id");
+  await fs.symlink(path.dirname(outside), nestedDir, process.platform === "win32" ? "junction" : "dir");
+  await assert.rejects(f.service.planDeleteSessionTree(parent), /symlink/);
+  await assert.rejects(f.service.planPruneSessions(), /symlink/);
+  await fs.access(outside);
+  assert.equal(f.calls.length, 0);
+});
+
+test("prune validates all nested snapshot targets before removing the first target", async t => {
+  const f = await fixture(t);
+  const first = "sessions/a-orphan.jsonl";
+  const nested = "sessions/z-parent-id/z-orphan.jsonl";
+  for (const relative of [first, nested]) {
+    await writeSession(f, f.paths.agentDir, relative, "/other/missing.jsonl", ["coding#abcd1234"]);
+  }
+  await f.write(f.config.repoDir, ".git/HEAD", "mock");
+  const snapshot = await f.write(f.config.repoDir, first, "snapshot");
+  const collision = await f.write(f.config.repoDir, `${nested}/nested-file`, "keep");
+  await assert.rejects(f.service.pruneOrphanSessions(), /Not a regular file in snapshot/);
+  assert.equal(await fs.readFile(snapshot, "utf8"), "snapshot");
+  assert.equal(await fs.readFile(collision, "utf8"), "keep");
+  await fs.access(path.join(f.paths.agentDir, first));
+  await fs.access(path.join(f.paths.agentDir, nested));
+  assert.ok(!f.calls.some(call => call.args[0] === "commit"));
+});
+
 test("prune removes snapshot copies first, commits the deletion and then removes local files", async t => {
   const f = await fixture(t);
   await writeSession(f, f.paths.agentDir, "sessions/orphan.jsonl", "/old/sessions/missing.jsonl", ["tr_coding#abcd1234"]);

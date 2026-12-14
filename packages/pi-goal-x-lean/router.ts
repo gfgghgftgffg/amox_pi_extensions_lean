@@ -79,7 +79,12 @@ export function registerStageGuidance(pi: ExtensionAPI, core: { state: { goal: {
     } else if (["active", "paused"].includes(core.state.goal?.status ?? "")) {
       guidance = `Call get_goal directly. For lifecycle and continuation use goal with op update_goal. ${callExample("update_goal")}`;
       if (core.state.goal?.status === "active") {
-        if (tasks) guidance += ` For task planning use goal with op set_goal_tasks; confirmation stops the turn, then continues.`;
+        if (tasks) {
+          guidance += " For task planning use goal with op set_goal_tasks.";
+          guidance += ctx.mode === "print" || ctx.mode === "json"
+            ? " After confirmation, continue in the same turn."
+            : " Task confirmation stops the turn, then continues.";
+        }
         if (active.includes("update_goal_task")) guidance += ` For task progress use ${callExample("update_goal_task")}.`;
       }
     } else return;

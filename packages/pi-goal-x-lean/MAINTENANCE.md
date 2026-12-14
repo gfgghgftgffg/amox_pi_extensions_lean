@@ -33,7 +33,7 @@ If a `pi-subagents` manager is detected without a compatible v1 context service,
 - **Resume run-marker matching** — Because `resume` reuses an existing Agent ID, incoming notifications must match the active launch's `<tool-use-id>` and carry a terminal status (`queued` / `running` notifications or stale/missing markers never clear a new hold; once the `resume` call returns, terminal Agent output can also be fetched via the result tool).
 - **No synthetic timeout or reload persistence** — Stalled tasks, dropped notifications, or external RPC reads that consume and cancel notifications can leave a hold pending indefinitely (and the Agent result tool cannot read workflow IDs to recover lost workflow notifications). The guard introduces no polling, timeout, or recovery scheduler; `/goal-resume` and goal switches do not purge active holds, and holds live strictly in parent-session memory without surviving reload, restart, or session restore. CLI workflows, `@` mentions, external RPC launches, third-party dispatchers, and tasks started before goal activation are untracked.
 - **Non-intrusive turn behavior & token budgets** — Active holds never kill running tasks, block manual user prompts, or restrict parent tool calls during an active turn; partial completion notifications can wake the parent while remaining holds still block autonomous continuation and final completion (notifications never unpause a user-paused goal). Native subagent notifications are preserved rather than rewritten into `pi-goal:wake`, so notification-triggered parent turns sit outside `maxAutonomousRuns`. Upstream strict mode's [wait/wake protocol](https://github.com/tmonk/pi-goal-x/blob/main/docs/advanced-usage.md#background-producer-integration) remains available independently. The guard intercepts before upstream `schedule` and defers strict-wait deadline checks while holds remain open.
-- **Private upstream coupling** — Relies on `_goalCore.scheduler.schedule` / `claim` plus subagent task IDs, result headers, and notification XML markers. Missing scheduler hooks fail closed on load, whereas upstream text/XML format shifts could silently miss holds; keep exact dependency pins and run joint regressions on every upgrade.
+- **Private upstream coupling** — Relies on `_goalCore.scheduler.schedule` / `claim` plus subagent task IDs, canonical `AgentDetails` from result reads, and notification XML markers. Older Subagents versions can return a text-only terminal result header, which remains a fallback. Missing scheduler hooks fail closed on load. Keep exact dependency pins and run joint regressions on every upgrade.
 
 ## Additional Behavior and Snapshot Boundaries
 
@@ -52,6 +52,12 @@ python3 scripts/measure-goal-provider.py  # requires tiktoken==0.12.0
 `tests/fixtures/provider-baseline.json` stores the pre-router lean baseline tokenized with `tiktoken==0.12.0` (`gpt-4o`) against canonicalized loopback request bodies.
 
 ## Upstream Review History
+
+### Goal X 0.36.1 → 0.36.2 with Subagents 0.27.0
+
+- The Goal shell still publishes `_goalCore` before replay, and the scheduler's `schedule` / `claim` hooks and seven-tool profile are intact. Upstream now loads draft tools on draft start and rehydration. In print and JSON mode, draft commands await the draft turn and create, confirm, tweak and task confirmations leave the turn running. The router forwards `terminate` and its task guidance reflects the host mode.
+- Subagents returns canonical `details.agentId` and `details.status` for live and saved result reads, including alias lookups. Only terminal reads release holds. A queued Agent launch or resume still returns `status: "background"` and holds through delivery or consumption. The XML tool-use marker still correlates resumed Agent notifications with their specific launch.
+- Subagents saves queued and running entries in the host session and reports interrupted work on a later turn with `lostWork: true`. Those notices are advisory and never release current holds. The parent guard still clears on shutdown. Explicit Agent resumes can reuse a saved ID and receive a new hold. An explicit workflow resume starts a new task ID and follows the normal workflow hold lifecycle. Persisted Subagents entries can travel with whole-session sync.
 
 ### 0.36.0 → 0.36.1
 

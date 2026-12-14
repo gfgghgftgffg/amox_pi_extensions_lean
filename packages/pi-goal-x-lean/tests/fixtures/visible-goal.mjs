@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { openHost, facadePath, goalNames, textOf } from "./host-session.mjs";
 
-const scenario = process.argv[2];
+const [, , scenario, mode = "print"] = process.argv;
 const sdk = await import(pathToFileURL(process.env.PI_CODING_AGENT_MODULE));
 const modelRuntime = await sdk.ModelRuntime.create({ modelsPath: null, refreshOnCreate: false, allowModelNetwork: false });
 let nextBatch;
@@ -32,7 +32,7 @@ await modelRuntime.setRuntimeApiKey("fixture", "test");
 const paths = [scenario === "audit-hold" ? fileURLToPath(new URL("./auditor.ts", import.meta.url)) : facadePath];
 const outcomes = [];
 const open = async sessionManager => {
-  const opened = await openHost(paths, { sessionManager,
+  const opened = await openHost(paths, { mode, sessionManager,
     sessionOptions: { modelRuntime, model: modelRuntime.getModel("fixture", "goal-test") } });
   opened.session.subscribe(event => {
     if (event.type === "tool_execution_end" && !event.parentToolCallId) outcomes.push(event);
@@ -142,6 +142,30 @@ try {
     const proposed = await invoke("propose_goal_draft", { objective: "Parity confirmed objective" });
     assert.equal(proposed.details.goal.objective, "Parity confirmed objective");
     assert.equal(outcomeOf(proposed).terminate, true, "proposal confirmation termination survives the router");
+  } else if (scenario === "one-shot-confirmation") {
+    assert.ok(mode === "print" || mode === "json");
+    const created = await invoke("create_goal", { objective: "One-shot creation" });
+    assert.equal(outcomeOf(created).terminate, false);
+    const tasks = await invoke("set_goal_tasks", { tasks: [{ id: "one", title: "One milestone" }] });
+    assert.equal(outcomeOf(tasks).terminate, false);
+    assert.equal(tasks.details.goal.taskList.tasks[0].id, "one");
+    const confirm = async (command, objective) => {
+      const proposed = goal("propose_goal_draft", { objective, auto_continue: false });
+      nextBatch = [proposed];
+      // The command must wait for the draft turn, including its routed proposal.
+      await host.command(command, objective);
+      const result = host.session.messages.find(message => message.role === "toolResult" && message.toolCallId === proposed.id);
+      assert.ok(result, "the proposal finished before the command returned");
+      assert.equal(result.isError, false, textOf(result));
+      assert.equal(result.nestedCalls.calls[0].name, "propose_goal_draft");
+      assert.equal(result.details.goal.objective, objective);
+      assert.equal(outcomeOf(result).terminate, false);
+      assert.equal(host.session.getLastAssistantText(), "Yield.", "the model responded after confirmation");
+      return result.details.goal;
+    };
+    const confirmed = await confirm("goal", "One-shot draft confirmation");
+    const tweaked = await confirm("goal-tweak", "One-shot draft revision");
+    assert.equal(tweaked.id, confirmed.id);
   } else if (scenario === "stage-guidance") {
     const disabled = process.env.PI_GOAL_DISABLE_TASKS === "true";
     const guidance = async () => {
@@ -158,7 +182,7 @@ try {
     assert.match(text, /goal with op update_goal/);
     assert.equal(text.includes("op set_goal_tasks"), !disabled);
     assert.equal(text.includes("update_goal_task"), !disabled);
-    if (!disabled) assert.match(text, /confirmation stops the turn/);
+    if (!disabled) assert.match(text, mode === "tui" ? /confirmation stops the turn/ : /continue in the same turn/);
     await invoke("update_goal", { status: "paused", reason: "Guidance review" });
     text = await guidance();
     assert.match(text, /goal with op update_goal/);

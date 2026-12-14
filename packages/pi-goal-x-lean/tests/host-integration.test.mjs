@@ -72,7 +72,11 @@ for (const [name, flags] of [
 for (const scenario of ["draft-history", "audit-hold", "disabled-tasks", "router-errors", "op-parity", "stage-guidance"]) {
   test(`Pi 1.7 visible goal facade: ${scenario}`, { timeout: 130_000 }, () => runScenario("visible-goal.mjs", scenario, {
     ...(scenario === "disabled-tasks" && { PI_GOAL_DISABLE_TASKS: "true" }),
-  }));
+  }, scenario === "op-parity" ? ["tui"] : []));
+}
+for (const mode of ["print", "json"]) {
+  test(`Pi 1.7 ${mode} mode finishes a draft command and continues after confirmation`, { timeout: 130_000 },
+    () => runScenario("visible-goal.mjs", "one-shot-confirmation", {}, [mode]));
 }
 test("Pi 1.7 draft guidance omits task instructions when tasks are disabled", { timeout: 130_000 },
   () => runScenario("visible-goal.mjs", "stage-guidance", { PI_GOAL_DISABLE_TASKS: "true" }));

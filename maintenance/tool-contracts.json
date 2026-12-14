@@ -8,7 +8,7 @@
   "upstream": {
     "pi-goal-x": {
       "package": "pi-goal-x",
-      "version": "0.36.1",
+      "version": "0.36.2",
       "entry": "node_modules/pi-goal-x/extensions/goal.ts",
       "registeredTools": [
         "get_goal",
@@ -531,7 +531,7 @@
     },
     "@tintinweb/pi-subagents": {
       "package": "@tintinweb/pi-subagents",
-      "version": "0.26.3",
+      "version": "0.27.0",
       "entry": "node_modules/@tintinweb/pi-subagents/dist/index.js",
       "registeredTools": [
         "Agent",
@@ -546,9 +546,9 @@
         "steer_subagent"
       ],
       "totals": {
-        "registeredProxyTokens": 8832,
-        "activeProxyTokens": 8832,
-        "modelVisibleProxyTokens": 8832
+        "registeredProxyTokens": 8822,
+        "activeProxyTokens": 8822,
+        "modelVisibleProxyTokens": 8822
       },
       "tools": [
         {
@@ -618,15 +618,10 @@
                 "description": "If true, fork parent conversation into the agent. Default: false (fresh context)."
               },
               "isolation": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "const": "off"
-                  },
-                  {
-                    "type": "string",
-                    "const": "worktree"
-                  }
+                "type": "string",
+                "enum": [
+                  "off",
+                  "worktree"
                 ],
                 "description": "Isolation mode. Default \"off\". \"off\" runs the agent in the current checkout, the same as omitting the field. \"worktree\" creates a temporary git worktree so the agent works on an isolated copy of the repo (a copy cannot see uncommitted or staged changes in the main checkout)."
               },
@@ -638,12 +633,12 @@
           },
           "chars": {
             "description": 6215,
-            "schema": 2955,
+            "schema": 2918,
             "snippet": 0,
             "guidelines": 911,
-            "total": 10081
+            "total": 10044
           },
-          "proxyTokens": 2521
+          "proxyTokens": 2511
         },
         {
           "name": "SubagentWorkflow",
@@ -1313,7 +1308,7 @@
   "lean": {
     "@gfgghgftgffg/pi-goal-x-lean": {
       "package": "@gfgghgftgffg/pi-goal-x-lean",
-      "version": "0.1.13",
+      "version": "0.1.14",
       "entry": "packages/pi-goal-x-lean/index.ts",
       "registeredTools": [
         "get_goal",
@@ -1336,8 +1331,8 @@
         "update_goal_task"
       ],
       "totals": {
-        "registeredProxyTokens": 1380,
-        "activeProxyTokens": 1380,
+        "registeredProxyTokens": 1381,
+        "activeProxyTokens": 1381,
         "modelVisibleProxyTokens": 188
       },
       "tools": [
@@ -1542,7 +1537,7 @@
           "active": true,
           "visible": false,
           "source": "cli",
-          "description": "Confirm a flat parent-linked task tree; matching IDs retain progress, removed IDs are deleted. block_completion defaults false. Confirmation stops the turn, then continues.",
+          "description": "Confirm a flat parent-linked task tree; matching IDs retain progress, removed IDs are deleted. block_completion defaults false. Confirmation may end the turn for continuation.",
           "promptSnippet": "",
           "promptGuidelines": [
             "Use tasks only for useful milestones. Restructure an existing tree only when the user asks or requirements structurally change. Input is a flat parent-linked tree, at most 50 tasks, within configured depth. lightweight_subtasks is valid only on parents."
@@ -1590,13 +1585,13 @@
             "additionalProperties": false
           },
           "chars": {
-            "description": 172,
+            "description": 175,
             "schema": 410,
             "snippet": 0,
             "guidelines": 253,
-            "total": 835
+            "total": 838
           },
-          "proxyTokens": 209
+          "proxyTokens": 210
         },
         {
           "name": "update_goal_task",
@@ -1840,7 +1835,7 @@
     },
     "@gfgghgftgffg/pi-subagents-lean": {
       "package": "@gfgghgftgffg/pi-subagents-lean",
-      "version": "0.1.28",
+      "version": "0.1.29",
       "entry": "packages/pi-subagents-lean/index.ts",
       "registeredTools": [
         "subagent"

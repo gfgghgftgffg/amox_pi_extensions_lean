@@ -38,7 +38,7 @@ Inside the script, call `routeAgent("verify:risky", "self-contained task brief",
 
 `routeAgent` accepts `label`, `phase`, `isolation`, `gate`, `disallowedTools`, and `schema`. It returns text, a validated object when `schema` is set, or `null` on child failure. Without `label`, each candidate uses `candidate#1`, `candidate#2`, and so on in call order within the run. Check `agentError(label)` and preserve incomplete results. Set an explicit, unique `label` for a stable native `resume` handle. Candidates with thinking `off` require direct `run`.
 
-Use `resumeFromRunId` in Router workflow `input` to replay a settled run in the same session. Omitted source, candidates, and args carry over; lean replays the unchanged successful prefix and runs the rest live. Ordinary lean workflows via `subagent` are separate and require an explicit user request.
+Use `resumeFromRunId` in Router workflow `input` to replay a settled run on the current branch before reload. Omitted source, candidates, and args carry over. Lean replays the unchanged successful prefix and runs the rest live. Start a new routed workflow after reload. Ordinary lean workflows via `subagent` are separate and require an explicit user request.
 
 A routed script can call one level of saved workflows with `workflow(name, args)` or `workflow({ scriptPath }, args)`. The nested script can call `routeAgent()` and shares the parent run's declared candidates and label counters. For the nested script's native phase grouping, use `const route = routeAgent.withAgent(agent)` and call `route(...)`.
 
@@ -46,6 +46,6 @@ Track the native workflow task ID and wait for its completion notification to re
 
 ## Background and continuation
 
-Track run IDs from `task_router`. Use lean `subagent` for `result` and `steer` on direct run IDs. For a settled coder whose original session is still live, use lean `subagent` with `op: "run"` and pass its ID as `resume` in JSON `input`. Query lean `help` for the relevant operation if needed.
+Track run IDs from `task_router`. Use lean `subagent` for `result` and `steer` on direct run IDs. For a settled coder whose original session is still live and on the current branch, use lean `subagent` with `op: "run"` and pass its ID as `resume` in JSON `input`. Query lean `help` for the relevant operation if needed.
 
 Wait for notifications; a notification may cover only a subset of a batch. Verify the stored route, current permissions, and workspace before resuming. A reload or eviction closes the live continuation path: keep the original ID for results and report the repair blocker. A changed route requires a fresh run. Inspect an existing run for errors before attempting more work, and check the child session for background execution evidence.

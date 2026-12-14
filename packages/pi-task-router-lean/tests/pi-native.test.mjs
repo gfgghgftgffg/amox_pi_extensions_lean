@@ -30,10 +30,12 @@ function fixture(t) {
   mkdirSync(toolDir);
   const toolPath = path.join(toolDir, 'index.ts');
   writeFileSync(toolPath, '');
-  writeFileSync(path.join(toolDir, 'package.json'), JSON.stringify({ name: '@gfgghgftgffg/pi-subagents-lean', version: '0.1.26', dependencies: { '@tintinweb/pi-subagents': '0.26.3' } }));
+  const manifest = { name: '@gfgghgftgffg/pi-subagents-lean', version: '0.1.26', dependencies: { '@tintinweb/pi-subagents': '0.26.3' } };
+  const writeManifest = overrides => writeFileSync(path.join(toolDir, 'package.json'), JSON.stringify({ ...manifest, ...overrides }));
+  writeManifest();
   writeFileSync(path.join(dir, 'subagents.json'), '{"fallbackSubagent":"none"}');
   t.after(() => { delete globalThis[CONTEXT]; rmSync(dir, { recursive: true, force: true }); });
-  return { dir, filename, writeConfig, toolPath };
+  return { dir, filename, writeConfig, toolPath, writeManifest };
 }
 
 test('configured scope ignores quoted parent markers and requires actual built-in tool provenance', async () => {
@@ -80,6 +82,7 @@ function simulatedHost({ dir, toolPath }) {
     on: (name, handler) => handlers.set(name, handler),
     events: { on() {} },
     getAllTools: () => [{ name: 'subagent', sourceInfo: { path: toolPath } }],
+    getActiveTools: () => ['subagent'],
   };
   const parseFrontmatter = text => ({ frontmatter: Object.fromEntries(text.split('---')[1].trim().split('\n').map(line => {
     const colon = line.indexOf(':');
@@ -97,6 +100,7 @@ function simulatedHost({ dir, toolPath }) {
       getAvailable: () => [fakeModel],
     },
     tools: [{ name: 'subagent' }],
+    sessionManager: { getLeafId: () => null, getEntry: () => undefined },
     executeTool() { assert.fail('Unexpected delegated call'); },
   };
   const start = () => handlers.get('session_start')?.({}, ctx);
@@ -310,6 +314,50 @@ test('preflight rejects unknown candidates, missing executors, unavailable exact
   await assert.rejects(execute(run), /is a virtual model/);
 });
 
+test('executor provenance accepts only verified lean sources and exact engine pins', async t => {
+  const local = fixture(t);
+  local.writeConfig(original + '\n' + configured);
+  const context = { version: 1, isChildSession: () => false };
+  globalThis[CONTEXT] = context;
+  const { ctx, execute, pi, start } = simulatedHost(local);
+  start();
+  const script = `export const meta = { name: 'test', description: 'Verify the executor' };`;
+  const workflow = { op: 'workflow', input: JSON.stringify({ script, candidates: ['audit:default'] }) };
+  const diagnostic = /requires @gfgghgftgffg\/pi-subagents-lean with engine 0\.26\.3 or lean 0\.1\.29 with engine 0\.27\.0/;
+  let dispatches = 0;
+  ctx.executeTool = async () => {
+    dispatches++;
+    return { isError: true, result: { content: [{ type: 'text', text: 'delegated' }] } };
+  };
+  const pinned = engine => ({ '@tintinweb/pi-subagents': engine });
+  for (const manifest of [undefined, { version: '0.1.29', dependencies: pinned('0.27.0') }]) {
+    local.writeManifest(manifest);
+    for (const params of [run, workflow]) assert.equal((await execute(params)).content[0].text, 'delegated');
+  }
+  assert.equal(dispatches, 4);
+  for (const manifest of [
+    { dependencies: pinned('0.27.0') },
+    { version: '0.1.29', dependencies: pinned('^0.27.0') },
+    { version: '0.1.29', dependencies: pinned('0.27.1') },
+    { dependencies: pinned('~0.26.3') },
+    { name: '@tintinweb/pi-subagents' },
+  ]) {
+    local.writeManifest(manifest);
+    for (const params of [run, workflow]) assert.match((await execute(params)).content[0].text, diagnostic);
+  }
+  local.writeManifest({ version: '0.1.29', dependencies: pinned('0.27.0') });
+  for (const incompatible of [undefined, { ...context, version: 2 }, { version: 1 }]) {
+    globalThis[CONTEXT] = incompatible;
+    assert.match((await execute(run)).content[0].text, diagnostic);
+  }
+  globalThis[CONTEXT] = context;
+  const source = path.join(local.dir, 'unrelated-extension.js');
+  writeFileSync(source, '');
+  pi.getAllTools = () => [{ name: 'subagent', sourceInfo: { path: source } }];
+  assert.match((await execute(run)).content[0].text, diagnostic);
+  assert.equal(dispatches, 4);
+});
+
 test('workflow preflight rejects invalid candidates and requires a native launch receipt', async t => {
   const local = fixture(t);
   local.writeConfig(original + '\n' + configured.replace('effort = "low"\nwhen', 'effort = "off"\nwhen'));
@@ -340,11 +388,82 @@ return routeAgent('audit:undeclared', 'Inspect the diff');`;
   assert.equal(notLaunched.content[0].text, 'Unavailable');
 });
 
-test('live resume distinguishes timeout from missing agent and removes reply listeners', async t => {
+test('routed workflow markers guard native replay across reload and respect branch changes', async t => {
+  const local = fixture(t);
+  local.writeConfig(original + '\n' + configured);
+  globalThis[CONTEXT] = { version: 1, isChildSession: () => false };
+  const { ctx, execute, handlers, pi, start } = simulatedHost(local);
+  const entries = new Map();
+  let leaf = null;
+  pi.appendEntry = (customType, data) => {
+    const id = String(entries.size);
+    entries.set(id, { parentId: leaf, type: 'custom', customType, data });
+    leaf = id;
+  };
+  let fullReads = 0;
+  ctx.sessionManager = { getLeafId: () => leaf, getEntry: id => entries.get(id),
+    getEntries() { fullReads++; return [...entries.values()]; } };
+  const rawReplay = (id, nested = {}) => handlers.get('tool_call')({
+    toolName: 'subagent', input: { op: 'workflow', input: JSON.stringify({ resumeFromRunId: id }) }, ...nested,
+  }, ctx);
+  const workflow = input => execute({ op: 'workflow', input: JSON.stringify(input) });
+  const script = `export const meta = { name: 'test', description: 'Verify branch ownership' };`;
+  const id = 'wf_routed1';
+  const resume = { resumeFromRunId: id };
+  const nativeId = 'wf_native1';
+  start();
+  pi.appendEntry('subagents:workflow-run', { runId: nativeId });
+  const beforeRun = leaf;
+  let dispatches = 0;
+  ctx.executeTool = async (_name, params) => {
+    const { resumeFromRunId, args } = JSON.parse(params.input);
+    assert.deepEqual(args, { item: 'fixture' });
+    const taskId = dispatches++ === 0 ? id : 'wf_routed2';
+    if (resumeFromRunId) {
+      assert.equal(resumeFromRunId, id);
+      assert.equal(await rawReplay(id, { parentToolCallId: 'router-call' }), undefined);
+      assert.equal((await rawReplay(id)).block, true);
+    }
+    pi.appendEntry('subagents:workflow-run', { runId: taskId });
+    return { result: { content: [], details: { taskId } } };
+  };
+  await workflow({ script, candidates: ['audit:default'], args: { item: 'fixture' } });
+  assert.deepEqual(entries.get(leaf).data, { id });
+  assert.equal(entries.get(leaf).customType, 'task-router:routed-workflow');
+  assert.equal((await rawReplay(` ${id} `)).block, true);
+  assert.equal((await rawReplay(id, { parentToolCallId: 'unrelated-call' })).block, true);
+  assert.equal(await rawReplay(nativeId), undefined);
+  await workflow(resume);
+  const routedLeaf = leaf;
+  leaf = beforeRun;
+  assert.equal((await rawReplay(id)).block, true, 'live native replay can find an abandoned branch run');
+  await assert.rejects(workflow(resume), /in this session and branch/);
+  // A run launched on A settled on B. Only its terminal record is on B.
+  pi.appendEntry('subagents:workflow-run', { runId: id, name: 'test', status: 'completed', startTime: 1 });
+  handlers.get('session_shutdown')();
+  start();
+  const beforeLookup = fullReads;
+  assert.equal((await rawReplay(id)).block, true, 'native replay must still respect ownership on A');
+  assert.equal(await rawReplay(nativeId), undefined);
+  assert.equal(fullReads, beforeLookup + 1, 'scan saved ownership once per activation');
+  await assert.rejects(workflow(resume), /in this session and branch/);
+  leaf = routedLeaf;
+  assert.match((await rawReplay(id)).reason, /After reload, start a new routed workflow/);
+  assert.equal((await rawReplay('wf_routed2')).block, true);
+  assert.equal(await rawReplay(nativeId), undefined);
+  await assert.rejects(workflow(resume), /After reload, start a new routed workflow/);
+  assert.equal(dispatches, 2);
+});
+
+test('live resume distinguishes saved, missing, and live agents and removes reply listeners', async t => {
   const local = fixture(t);
   local.writeConfig(original + '\n' + configured);
   globalThis[CONTEXT] = { version: 1, isChildSession: () => false };
   const { ctx, execute, start, handlers, pi } = simulatedHost(local);
+  let leaf = 'routed-agent';
+  ctx.sessionManager = { getLeafId: () => leaf, getEntry: () => ({
+    parentId: null, type: 'custom', customType: 'subagents:record', data: { id: 'a', type: 'task-router-native-verify' },
+  }) };
   start();
   ctx.executeTool = async (_name, args) => {
     globalThis[CONTEXT].isChildSession = () => true;
@@ -367,6 +486,16 @@ test('live resume distinguishes timeout from missing agent and removes reply lis
   assert.equal(reply, undefined);
   pi.events.emit = () => reply({ success: true, data: {} });
   assert.match((await resume()).reason, /not available/);
+  assert.equal(reply, undefined);
+  const agent = { type: 'task-router-native-verify', status: 'completed' };
+  pi.events.emit = () => reply({ success: true, data: { agent: { ...agent, saved: true } } });
+  assert.match((await resume()).reason, /not available/);
+  assert.equal(reply, undefined);
+  pi.events.emit = () => reply({ success: true, data: { agent } });
+  assert.equal(await resume(), undefined);
+  assert.equal(reply, undefined);
+  leaf = null;
+  assert.match((await resume()).reason, /not on the current branch/);
   assert.equal(reply, undefined);
 });
 

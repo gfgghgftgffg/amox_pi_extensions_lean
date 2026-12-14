@@ -87,6 +87,8 @@ node scripts/install-extension.mjs pi-subagents-lean
 
 ## Agent Definitions and Operational Notes
 
+Upstream 0.27.0 stores new persistent child sessions in a subdirectory named for the parent session ID. Existing files stay in place. Set `"sessionLayout": "flat"` in `subagents.json` to keep the previous layout. After a restart, ordinary workflows can look up saved runs on the current branch. Check that the script and journal remain accessible on this machine before resuming. Syncing a session does not automatically transfer those files.
+
 > [!WARNING]
 > Upstream discovers built-in and custom agents across global, workspace, and project directories (this package bundles no private agents, sessions, or memory). Review each agent's `model`, remove unwanted definitions, and avoid naming custom agents `general-purpose`, `Explore`, or `Plan`. Reload Pi after changing agent files, discovery scopes, or trust settings.
 
@@ -102,7 +104,7 @@ node scripts/install-extension.mjs pi-subagents-lean
 | Package | Registered character proxy |
 | --- | ---: |
 | @gfgghgftgffg/pi-subagents-lean | 273 |
-| @tintinweb/pi-subagents | 8832 |
+| @tintinweb/pi-subagents | 8822 |
 
 Fixed ceil(characters / 4), not provider billing tokens.
 <!-- amox-measurement:end -->

@@ -56,7 +56,7 @@ function parameters(name: string, args: unknown): Record<string, unknown> | unde
 }
 
 function notificationCalls(content: unknown): Map<string, string> {
-  // 0.23.2 snapshots each Agent's tool-use-id in the XML body, NOT details.
+  // Subagents puts each Agent's tool-use-id in the XML body.
   // Batched messages contain one block per member; results are XML-escaped.
   const text = typeof content === "string" ? content : Array.isArray(content)
     ? content.map(record).filter(part => part?.type === "text").map(part => part?.text).join("\n") : "";
@@ -69,11 +69,18 @@ function notificationCalls(content: unknown): Map<string, string> {
   return calls;
 }
 
+const TERMINAL_AGENT_STATUSES = new Set<unknown>(["completed", "steered", "aborted", "stopped", "error"]);
+
 function consumedId(result: unknown): string | undefined {
-  // tintinweb 0.23.2 get_subagent_result returns NO structured details, even
-  // for saved records/handle lookups. Only its anchored, terminal result header
-  // proves consumption (running, queued, not-found and thrown waits do not).
-  const content = record(result)?.content;
+  const payload = record(result);
+  // 0.27.0 returns canonical AgentDetails for live and saved results, including
+  // handle lookups. Queued/running previews do not consume the result.
+  if (payload?.details !== undefined) {
+    const details = record(payload.details);
+    return id(details?.agentId) && TERMINAL_AGENT_STATUSES.has(details.status) ? details.agentId : undefined;
+  }
+  // Older pairings only return text. Require their anchored terminal header.
+  const content = payload?.content;
   if (!Array.isArray(content)) return;
   const first = record(content[0]);
   if (first?.type !== "text" || typeof first.text !== "string") return;
@@ -81,8 +88,8 @@ function consumedId(result: unknown): string | undefined {
 }
 
 /**
- * Optional bridge for goal-x 0.34.1's _goalCore debug seam and tintinweb 0.23.2
- * tool calls ONLY. Does not observe CLI/startup workflows, RPC or @mentions.
+ * Optional bridge for Goal X's _goalCore debug seam and Subagents model tools.
+ * Does not observe CLI/startup workflows, RPC or @mentions.
  * One instance per facade/ExtensionAPI; currentSessionId must read live host
  * state, not a session id captured at installation. Only launches made with an
  * active goal are adopted; their holds cover the WHOLE session/workspace even
@@ -209,9 +216,13 @@ export function createDelegationGuard(
     const members = [details, ...(Array.isArray(details?.others) ? details.others.map(record) : [])];
     const toolCalls = notificationCalls(message.content);
     for (const member of members) {
-      // GroupJoin holds mutable Agent records: an older group can report a
-      // resumed run's new tool-use-id while that run is still queued/running.
-      if (id(member?.id) && member.status !== "queued" && member.status !== "running") {
+      // A restored session can report old interrupted work with the same ID
+      // as a new launch. The notice is advisory and cannot consume the new run.
+      if (!id(member?.id) || member.lostWork === true) continue;
+      // GroupJoin holds mutable Agent records and can report a resumed run's
+      // new tool-use-id while it is queued/running. Require a terminal status
+      // when present. Legacy notifications can omit it.
+      if (member.status === undefined || TERMINAL_AGENT_STATUSES.has(member.status)) {
         notified(member.id, toolCalls.get(member.id));
       }
     }

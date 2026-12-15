@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveHostModulePath } from "../../../../scripts/lib/isolated-pi-session.mjs";
@@ -77,6 +78,21 @@ export async function openHost(paths, { sessionManager, sessionOptions = {}, mod
 }
 
 export const textOf = result => result.content.filter(item => item.type === "text").map(item => item.text).join("\n");
+export function assertGoalSummary(goal) {
+  assert.ok(goal.id && goal.objective && goal.status && goal.usage);
+  for (const key of ["activePath", "taskList", "pauseReason"]) {
+    assert.equal(Object.hasOwn(goal, key), false, "unexpected summary field: " + key);
+  }
+}
+
+export function savedGoal(id) {
+  const file = join(process.env.PI_GOAL_ROOT, ".metadata", ".goals-pool-snapshot.json");
+  const { goals } = JSON.parse(readFileSync(file, "utf8"));
+  const saved = goals.find(goal => goal.id === id);
+  assert.ok(saved, "goal exists in the persisted pool: " + id);
+  return saved;
+}
+
 export function goalFile(goal) {
   assert.ok(goal.activePath?.startsWith(".pi/goals/"));
   return resolve(process.env.PI_GOAL_ROOT, goal.activePath.slice(".pi/goals/".length));

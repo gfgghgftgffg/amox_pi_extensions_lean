@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { openHost, facadePath, upstreamPath, repoRoot, goalNames, initialProfile, textOf, goalFile } from "./host-session.mjs";
+import { openHost, facadePath, upstreamPath, repoRoot, goalNames, initialProfile, textOf, goalFile, savedGoal, assertGoalSummary } from "./host-session.mjs";
 
 const scenario = process.argv[2];
 const json = value => JSON.parse(JSON.stringify(value));
@@ -83,7 +83,7 @@ if (scenario === "contracts") {
   } finally { await facade.close(); }
 } else if (scenario === "lifecycle") {
   let host = await openHost([facadePath], { mode: "tui" });
-  let expected, manager;
+  let expected, expectedTasksPage, manager;
   try {
     host.profile(initialProfile);
     assert.equal((await host.execute("get_goal")).details.goal, null);
@@ -92,7 +92,8 @@ if (scenario === "contracts") {
     assert.equal(created.details.goal.status, "active");
     assert.equal(created.details.goal.tokenBudget, 5000);
     assert.equal(created.details.goal.autoContinue, true);
-    assert.ok(existsSync(goalFile(created.details.goal)));
+    assertGoalSummary(created.details.goal);
+    assert.ok(existsSync(goalFile(savedGoal(created.details.goal.id))));
     host.profile(initialProfile);
     const tasks = await host.execute("set_goal_tasks", { block_completion: true, tasks: [
       { id: "parent", title: "Parent milestone" },
@@ -100,18 +101,22 @@ if (scenario === "contracts") {
       { id: "other", title: "Independent milestone" },
     ] });
     assert.equal(tasks.terminate, true);
-    assert.equal(tasks.details.goal.taskList.tasks[0].subtasks[0].id, "child");
+    assertGoalSummary(tasks.details.goal);
+    const initialTasks = savedGoal(tasks.details.goal.id).taskList.tasks;
+    assert.equal(initialTasks[0].subtasks[0].id, "child");
     host.profile(initialProfile);
     let before = snapshotPool();
     const rejected = await host.execute("update_goal_task", { updates: [
       { task_id: "other", status: "complete" }, { task_id: "missing", status: "complete" },
     ] });
     assert.match(textOf(rejected), /missing|not found/i);
-    assert.deepEqual(json(rejected.details.goal.taskList.tasks), json(tasks.details.goal.taskList.tasks), "invalid batch commits no prefix");
+    assertGoalSummary(rejected.details.goal);
+    assert.deepEqual(savedGoal(rejected.details.goal.id).taskList.tasks, initialTasks, "invalid batch commits no prefix");
     assert.deepEqual(snapshotPool(), before, "invalid batch changes no goal/ledger/snapshot files");
     const gate = await host.execute("update_goal_task", { task_id: "child", status: "complete" });
     assert.match(textOf(gate), /verification contract.*evidence/i);
-    assert.equal(gate.details.goal.taskList.tasks[0].subtasks[0].status, "pending");
+    assertGoalSummary(gate.details.goal);
+    assert.equal(savedGoal(gate.details.goal.id).taskList.tasks[0].subtasks[0].status, "pending");
     assert.deepEqual(snapshotPool(), before, "evidence rejection is also read-only");
     const ordered = await host.execute("update_goal_task", { updates: [
       { task_id: "child", status: "complete", evidence: "node --test: targeted checks passed" },
@@ -119,7 +124,8 @@ if (scenario === "contracts") {
       { task_id: "other", status: "skipped", reason: "User explicitly removed this milestone" },
     ] });
     assert.match(textOf(ordered), /child complete; parent complete; other skipped/);
-    const tree = ordered.details.goal.taskList.tasks;
+    assertGoalSummary(ordered.details.goal);
+    const tree = savedGoal(ordered.details.goal.id).taskList.tasks;
     assert.equal(tree[0].status, "complete");
     assert.equal(tree[0].subtasks[0].evidence, "node --test: targeted checks passed");
     assert.equal(tree[1].status, "skipped");
@@ -130,30 +136,41 @@ if (scenario === "contracts") {
     const paused = await host.execute("update_goal", { status: "paused", reason: "Waiting for user review" });
     assert.equal(paused.terminate, true);
     assert.equal(paused.details.goal.status, "paused");
-    assert.equal(paused.details.goal.pauseReason, "Waiting for user review");
+    assertGoalSummary(paused.details.goal);
+    const pausedGoal = savedGoal(paused.details.goal.id);
+    assert.equal(pausedGoal.pauseReason, "Waiting for user review");
     host.profile(initialProfile);
-    const file = goalFile(paused.details.goal);
+    const file = goalFile(pausedGoal);
     assert.match(readFileSync(file, "utf8"), /Waiting for user review/);
     // Even with no external edits, the user-owned refresh must preserve state.
     await host.command("goal-refresh");
     const refreshed = await host.execute("get_goal");
     assert.equal(refreshed.details.goal.objective, "Isolated lifecycle fixture objective");
     assert.equal(refreshed.details.goal.status, "paused");
-    assert.deepEqual(json(refreshed.details.goal.taskList.tasks), json(tree));
+    assertGoalSummary(refreshed.details.goal);
+    expected = savedGoal(refreshed.details.goal.id);
+    assert.deepEqual(expected.taskList.tasks, tree);
+    assert.equal(expected.pauseReason, pausedGoal.pauseReason);
+    expectedTasksPage = (await host.execute("get_goal", { section: "tasks" })).details.page.content;
+    assert.match(expectedTasksPage, /node --test: targeted checks passed/);
     assert.ok(ledgerEvents().some(event => event.type === "goal_paused" && event.goalId === paused.details.goal.id));
-    expected = refreshed.details.goal;
     manager = host.session.sessionManager;
   } finally { await host.close(); }
   host = await openHost([facadePath], { sessionManager: manager });
   try {
     host.profile(initialProfile);
-    const restored = (await host.execute("get_goal")).details.goal;
+    const result = await host.execute("get_goal");
+    assert.match(textOf(result), /Blocker: Waiting for user review/);
+    const restored = result.details.goal;
     assert.equal(restored.id, expected.id);
     assert.equal(restored.status, "paused");
     assert.equal(restored.objective, expected.objective);
-    // File parsing can retain undefined properties that the persisted snapshot omits.
-    assert.deepEqual(json(restored.taskList), json(expected.taskList));
-    assert.equal(restored.pauseReason, expected.pauseReason);
+    assertGoalSummary(restored);
+    const restoredGoal = savedGoal(restored.id);
+    assert.deepEqual(restoredGoal.taskList, expected.taskList);
+    assert.equal(restoredGoal.pauseReason, expected.pauseReason);
+    const tasksPage = await host.execute("get_goal", { section: "tasks" });
+    assert.equal(tasksPage.details.page.content, expectedTasksPage);
   } finally { await host.close(); }
 } else if (scenario === "refresh-external-edit-upstream-parity") {
   const entry = process.argv[3];
@@ -164,7 +181,7 @@ if (scenario === "contracts") {
     const objective = "Isolated objective before external edit";
     const created = await host.execute("create_goal", { objective });
     await host.execute("update_goal", { status: "paused", reason: "External user review" });
-    const file = goalFile(created.details.goal);
+    const file = goalFile(savedGoal(created.details.goal.id));
     const editedObjective = "Externally edited isolated lifecycle objective";
     const originalFile = readFileSync(file, "utf8");
     assert.ok(originalFile.includes(objective), "the real goal file initially contains the original objective");
@@ -174,13 +191,21 @@ if (scenario === "contracts") {
     await host.command("goal-refresh");
     assert.equal(readFileSync(file, "utf8"), editedFile, "the real goal file is still edited after /goal-refresh");
     const refreshed = await host.execute("get_goal");
+    assertGoalSummary(refreshed.details.goal);
+    assert.equal(refreshed.details.goal.objective, editedObjective);
+    assert.equal(refreshed.details.goal.status, "paused");
+    const saved = savedGoal(refreshed.details.goal.id);
+    assert.equal(saved.objective, editedObjective);
+    assert.equal(saved.pauseReason, "External user review");
+    const page = await host.execute("get_goal", { section: "objective" });
+    assert.equal(page.details.page.content, editedObjective);
     const observation = {
       version,
       actual: refreshed.details.goal.objective,
       expected: editedObjective,
       goalFileEdited: readFileSync(file, "utf8") === editedFile,
       status: refreshed.details.goal.status,
-      pauseReason: refreshed.details.goal.pauseReason,
+      pauseReason: saved.pauseReason,
       // Independent runs generate different IDs; all other returned content must match.
       content: json(refreshed.content).map(item => item.type === "text"
         ? { ...item, text: item.text.replaceAll(created.details.goal.id, "<goal-id>") } : item),
@@ -233,19 +258,26 @@ if (scenario === "contracts") {
     assert.match(textOf(rejected), /completion rejected by independent auditor/);
     assert.match(textOf(rejected), /Fixture rejection/);
     assert.equal(rejected.details.goal.status, "active");
-    assert.ok(existsSync(goalFile(created.details.goal)), "rejection leaves the active goal intact");
+    assert.doesNotMatch(textOf(rejected), /<(?:dis)?approved\/>/);
+    const activeFile = goalFile(savedGoal(created.details.goal.id));
+    assert.ok(existsSync(activeFile), "rejection leaves the active goal intact");
     const approved = await host.execute("update_goal", { status: "complete" });
     assert.equal(approved.details.goal.status, "complete");
     assert.equal(approved.terminate, true);
     assert.match(textOf(approved), /Fixture approval/);
+    assert.doesNotMatch(textOf(approved), /<(?:dis)?approved\/>/);
     const events = ledgerEvents();
+    assert.deepEqual(events.filter(event => event.type === "audit_result").map(event => event.report), [
+      "Fixture rejection: verification is missing.\n<disapproved/>",
+      "Fixture approval: verification inspected.\n<approved/>",
+    ]);
     assert.deepEqual(events.filter(event => event.type === "audit_result").map(event => event.verdict), ["disapproved", "approved"]);
     assert.equal(events.filter(event => event.type === "audit_started").length, 2);
     assert.equal(events.filter(event => event.type === "completion_requested").length, 2);
     assert.equal(events.filter(event => event.type === "audit_skipped").length, 0);
     assert.ok(events.some(event => event.type === "goal_completed" && event.goalId === created.details.goal.id));
     assert.ok(events.some(event => event.type === "goal_archived" && event.goalId === created.details.goal.id));
-    assert.equal(existsSync(goalFile(created.details.goal)), false);
+    assert.equal(existsSync(activeFile), false);
     assert.equal((await host.execute("get_goal")).details.goal, null);
     host.profile(initialProfile);
   } finally { await host.close(); }

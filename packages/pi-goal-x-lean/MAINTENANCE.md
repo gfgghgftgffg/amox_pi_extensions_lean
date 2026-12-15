@@ -4,7 +4,7 @@ Keep this file in English.
 
 ## Upstream Baseline and Packaging
 
-- **Original repository facade** — `@gfgghgftgffg/pi-goal-x-lean` depends on exact `pi-goal-x@0.36.1`; it does not copy the engine. There is no external lean-author repository for this package.
+- **Original repository facade** — `@gfgghgftgffg/pi-goal-x-lean` depends on exact `pi-goal-x@0.36.4`; it does not copy the engine. There is no external lean-author repository for this package.
 - **SHA-512 npm source verification** — Because published `pi-goal-x` releases carry no npm `gitHead` field, daily maintenance compares exact npm tarballs with SHA-512 integrity rather than inferring a Git commit or tag.
 - **Host & file contracts** — Local development verification targets Pi `1.7.0`, and the facade requires Pi `>=1.7.0 <2.0.0` (upstream allows `>=1.4.0 <2.0.0`). Helper modules (`index.ts`, `router.ts`, `integration.ts`, `delegation.ts` — notably `router.ts`) are declared published sources and must remain synchronized across `maintenance/manifest.json` (`sourceFiles`), `package.json` (`files`), and the npm archive validator.
 
@@ -52,6 +52,12 @@ python3 scripts/measure-goal-provider.py  # requires tiktoken==0.12.0
 `tests/fixtures/provider-baseline.json` stores the pre-router lean baseline tokenized with `tiktoken==0.12.0` (`gpt-4o`) against canonicalized loopback request bodies.
 
 ## Upstream Review History
+
+### Goal X 0.36.2 → 0.36.4
+
+- Compared the SHA-512-recorded npm sources in `sources.json`; no bundled changelog. `goal.ts` now hands TypeBox to the compiled shell, and `goal-tool-defs.ts` replaces Pi's `StringEnum` with the same wire enum via `Type.Unsafe`. The entrypoint, peer ranges, seven-tool profile, argument/default contracts, eager test seam and lazy `_goalCore` handoff are retained. `goal-scheduler.ts` still exposes `schedule` and `claim` for the delegation guard.
+- `goal-format.ts` / `goal-record.ts` return a compact `details.goal` instead of cloning the full saved goal. `get_goal` retains its separate model text and success-only `details.page`; continuation results use the same summary and retain their wait identifiers. Do not rehydrate the full record in the facade. `goal-completion.ts` strips the trailing verdict marker from report text, and the terminal audit notification renders completed verdicts as Markdown. The raw ledger report is unchanged.
+- Whole-session sync can carry compact results and marker-free audit notifications, not retroactive redaction of old sessions. Both result shapes supply the fields used by the old and new `goal-render.ts`; `goal-focus.ts` uses the saved pool and focus entries for restore, not tool results. Goal file and live-tail formats are unchanged. No `amox-pi-sync` port, path/default change or baseline advance.
 
 ### Goal X 0.36.1 → 0.36.2 with Subagents 0.27.0
 

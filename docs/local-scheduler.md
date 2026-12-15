@@ -106,6 +106,8 @@ sudo systemctl disable --now amox-pi-actions.timer amox-pi-actions-retry.timer
 
 ### 故障恢复与超时策略
 
+普通包和已获批移植的 fork 均可通过 `ask_owner` 暂停候选。查看 `last-run.json` 中的 `runDir`，打开其中的 `owner-decision.json` 核对具体问题和文件。基线测试迁移在本地检查通过后也进入复核，保留同一候选及其 SHA，不自动推送、合并或重试。复核时对照上游前后版本，确认新检查仍验证原有行为。
+
 - **定位同一候选** — 运行状态与失败现场保存在 `~/.local/state/amox-pi-maintenance`，可通过 `last-run.json` 定位对应的候选工作树和分阶段检查日志。出现门禁或合并异常后请在**同一份候选**上排查修复（次日调度不会自动接管遗留旧 PR）；遇到网络超时切勿盲目重复 push、建 PR 或 merge，务必先核对 GitHub 远端实际状态。npm 发布侧恢复流程见[发布配置与恢复](npm-publishing.zh-CN.md)。
 - **超时与历史副本清理** — 单次运行内部限时 `120` 分钟，systemd service 层设 `130` 分钟硬兜底（两小时延迟重试等待期不计入运行耗时）；模型 SDK 层的即时重试保持关闭。定时器启用了 `Persistent=true`，首次开启前请留心是否会立即补跑错过的周期。每次 `--run` 会自动清理超过 3 天的历史 `run-*` 目录，但会完整保留 `last-run.json` 指向的未完成或失败现场，且绝不删除 `last-run.json`、`retry-state.json` 与锁文件。
 - **环境变量覆盖** — 可通过 `AMOX_MODEL_CONFIG`、`AMOX_PUBLISH_ENV`、`AMOX_MAINTENANCE_STATE` 与 `AMOX_LOCAL_PI_MAX_TURNS` 自定义路径与参数（需同步调整 systemd unit 的读写白名单与 `TMPDIR`）。`AMOX_LOCAL_PI_MAX_TURNS` 控制单次本地 Pi SDK 会话的最大轮数（默认 `80`，合法范围 `1`–`1000`），仅建议在排查模型是否于读源码阶段耗尽轮数时谨慎调高，以免拉长耗时并增加费用。

@@ -243,6 +243,9 @@ test("goal/subagents daily gate captures and checks the ABI pair without expandi
       }
       const existingTest = `packages/${selected}/tests/retained.test.mjs`, retained = "// retained regression assertions\n";
       f.write(existingTest, retained);
+      const fixture = 'packages/' + selected + '/tests/fixtures/response.mjs';
+      const before = 'assert.equal(result.details.goal.tasks, tasks);';
+      f.write(fixture, before);
       const base = f.commit(), manifest = f.read("maintenance/manifest.json");
       f.git(["config", "user.name", "Fixture"]); f.git(["config", "user.email", "fixture@example.invalid"]);
       const workspaces = manifest.packages.map(entry => ({ id: entry.id, path: entry.path,
@@ -297,11 +300,19 @@ test("goal/subagents daily gate captures and checks the ABI pair without expandi
             writeFileSync(writable[0][0], `${JSON.stringify(snapshot, null, 2)}\n`);
           }
           const failed = incompatible && args[0] === "scripts/check-selected.mjs";
-          return { ok: !failed, status: failed ? 1 : 0, timedOut: false, output: failed ? "Sibling dist ABI incompatible" : "ok" };
+          return { ok: !failed, status: failed ? 1 : 0, timedOut: false, output: failed ? `not ok 1 - Sibling dist ABI incompatible\n  location: '/workspace/${existingTest}:47:3'` : "ok" };
         } });
       const summary = "- Validate goal/subagents compatibility against the published dist ABI.";
+      const reason = "上游只返回摘要，改从持久化目标校验完整任务列表";
+      const after = before.replace("result.details.goal", "savedGoal");
+      const migrate = () => gate.migrateTest(fixture, after, reason);
+      assert.throws(migrate, /after a failed test run/);
       const failed = await gate.check(summary);
       assert.equal(failed.ok, false); assert.match(failed.output, /Sibling dist ABI incompatible/);
+      assert.throws(() => gate.migrateTest(fixture, after, "short"), /migrationReason/);
+      assert.throws(() => gate.migrateTest(fixture, "// removed", reason), /assertion methods/);
+      assert.throws(() => gate.migrateTest(fixture, after + "test.skip('skip');", reason), /disable tests/);
+      assert.throws(() => gate.migrateTest(siblingSource, after, reason), /after a failed test run/);
       assert.throws(() => gate.verified(), /No unchanged, locally verified candidate/);
       assert.deepEqual(calls, [
         ["npm", ["run", "contracts", "--", "--packages", goalSubagentsPair.join(",")]],
@@ -315,6 +326,20 @@ test("goal/subagents daily gate captures and checks the ABI pair without expandi
       assert.equal(staged.releases.length, 1, "one package tag is published");
       assert.match(staged.releases[0].tag, new RegExp(`^@gfgghgftgffg/${selected}@1\\.0\\.1$`));
       assert.equal(f.git(["diff", "--name-only", base, "--", `packages/${sibling}`]), "", "sibling source, version and docs stay untouched");
+      assert.throws(migrate, /after a failed test run/);
+      incompatible = true;
+      assert.equal((await gate.check(summary)).ok, false);
+      migrate();
+      f.write(fixture, after + "// untracked edit");
+      await assert.rejects(gate.check(summary), /outside migration/);
+      f.write(fixture, after);
+      incompatible = false;
+      const checked = await gate.check(summary);
+      assert.equal(checked.ok, true);
+      assert.deepEqual(checked.review.files, [fixture]);
+      assert.equal(checked.review.packageId, selected);
+      assert.ok(checked.review.reason.includes(reason));
+      assert.throws(() => gate.verified(), /No unchanged, locally verified candidate/);
     } finally { f.cleanup(); rmSync(scratch, { recursive: true, force: true }); }
   });
 });

@@ -49,9 +49,12 @@ async function baseCompletion(state, serviceResult, { api, now = Date.now, wait 
     const reason = serviceResult === "timeout" ? "维护进程超时" : /No unchanged|checks|Protected/i.test(state.message || "") ? "本地验收未完成" : "维护任务失败，请查看服务日志";
     return { title: "失败", reason, failed: true };
   }
-  if (state.status === "fork-decision-required") return { title: "需你决定", reason: state.ownerDecision
-    ? "sync 移植中出现待确认问题；已保留并暂停当前候选，不再自动推送或合并。"
-    : "sync 上游有无法自动判断的改动；未移植、未升版，等待你审查。", needsDecision: true };
+  if (state.ownerDecision && ["owner-decision-required", "fork-decision-required"].includes(state.status)) {
+    const stage = state.pr ? "已有维护 PR，CI 未通过，不再自动推送或合并。" : "未推送、未合并。";
+    return { title: "需你决定", needsDecision: true, link: safeLink(state.pr),
+      reason: `已保留并暂停当前候选，未发布，不会自动重试。${stage}${state.repairPending ? "本地验收未通过。" : ""}` };
+  }
+  if (state.status === "fork-decision-required") return { title: "需你决定", reason: "sync 上游有无法自动判断的改动；未移植、未升版，等待你审查。", needsDecision: true };
   if (state.status === "fork-skipped") return { title: "上游已审查", reason: "sync 上游变化仅涉及舍弃功能或无需移植的内容；未升版、未发布。" };
   if (state.status === "no-update") return { title: "无更新", reason: "未发现上游更新，未调用模型" };
   if (state.status === "pending-maintenance-pr") return { title: "跳过", reason: "已有待处理维护 PR，本次未调用模型" };
@@ -85,9 +88,18 @@ export async function completion(state, serviceResult, options) {
   if (reviews.some(review => review.decision === "ask")) {
     result.needsDecision = true;
     if (!result.link && safeLink(state.pr)) result.link = safeLink(state.pr);
-    notes.unshift(state.ownerDecision
-      ? `移植阶段请你决定：${state.ownerDecision.reason}（${state.ownerDecision.files.join(", ")}）。当前候选已暂停，详细报告见 fork-review-amox-pi-sync.json。`
-      : "有待决定项：sync 整包暂不自动移植，不影响其它包。详细报告保存在维护状态目录 fork-review-amox-pi-sync.json；确认取舍后需重新审查。");
+    if (state.ownerDecision?.packageId !== "amox-pi-sync") {
+      const scope = state.ownerDecision ? "另有 sync 上游改动待审查。" : "有待决定项：sync 整包暂不自动移植，不影响其它包。";
+      notes.unshift(scope + "详细报告保存在维护状态目录 fork-review-amox-pi-sync.json；确认取舍后需重新审查。");
+    }
+  }
+  if (state.ownerDecision) {
+    const { packageId, decision, reason, files } = state.ownerDecision;
+    result.needsDecision = true;
+    const fork = state.status === "fork-decision-required";
+    const report = fork ? "fork-review-amox-pi-sync.json" : "本次运行目录下的 owner-decision.json";
+    notes.unshift(["涉及包：" + packageId, "请你决定：" + (decision || (fork ? "是否继续按当前方案移植？" : "是否继续当前更新？")),
+      "原因：" + (reason.length > 500 ? reason.slice(0, 500) + "…" : reason), "相关文件：" + files.join("、"), "完整记录：" + report].join("\n"));
   }
   if (notes.length) result.reason += `\n\n${notes.join("\n\n").slice(0, 12000)}`;
   return result;

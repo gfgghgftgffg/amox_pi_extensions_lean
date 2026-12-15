@@ -27,14 +27,14 @@ node scripts/audit-dependencies.mjs --omit=dev
 - **精确发布基线对比** — 始终对比 `maintenance/manifest.json` 中记录的当前版本与目标稳定版本的精确源码及 `CHANGELOG`；拥有外部 lean 作者仓库的包需逐项审阅作者提交，按需吸收而非直接覆盖本仓实现。
 - **`pi-goal-x-lean` 原创门面规则** — 标记为 `maintenanceMode: original-facade`，无外部 lean 作者仓库（不填 `leanRepository` / `leanCommit`），仅跟踪上游 `pi-goal-x`；`upstreamEntry: extensions/goal.ts` 指向 npm 包内真实入口，门面自身仍发布 `index.ts`。
 - **来源完整性证明（Git `gitHead` 与 npm Tarball）** — Git 审查链路严格要求 npm 发布元数据提供 `gitHead`，缺失时绝不回退猜测仓库 `HEAD` 或 Git tag。显式声明 `upstreamSource: npm` 的包以 `upstreamRef: npm:<包名>@<版本>` 记录基线，复用 selective fork 的归档解析器校验 registry 包名、版本与 SHA-512 完整性，仅将纯文本源码提取至 `before`/`after` 审查目录，绝不安装或执行生命周期脚本；任何校验不匹配立即阻断。（注：`pi-goal-x@0.34.1` 发布包不含 `gitHead`，其上游 tag `v0.34.1` 解引用提交 `27d9facf49e66ee677770a74e26198a8bdcada8a` 仅作历史 Git 参考，不作为 npm 发布来源证明。）
-- **最小改动与测试只增不删** — 坚持最小改动原则，不复制上游引擎实现，严禁修改 `node_modules`；完整保留既有基线测试断言（append-only），仅针对门面行为变更补充聚焦回归；所有运行时依赖固定精确版本号，Pi 开发 SDK、GitHub Actions SHA 与维护宿主脚本单独审查升级。
+- **最小改动与测试只增不删** — 坚持最小改动原则，不复制上游引擎实现，严禁修改 `node_modules`；测试默认只追加。上游升版导致测试失败时，可用带有 `migrationReason` 的 `edit` 修改已读取的本包基线测试或夹具。迁移保留原用例和断言，重新执行全部选定检查，检查通过后交由维护者复核。未升版包继续只允许追加测试；所有运行时依赖固定精确版本号，Pi 开发 SDK、GitHub Actions SHA 与维护宿主脚本单独审查升级。
 - **文档职责分离** — 各级 **README 只描述当前**项目的功能定位、安装方式、核心用法、封装差异、必要限制与字符代理测量，保持中英文同步；运行时仅说明跟随上游稳定版演进，不手写具体依赖版本号、测试宿主快照或复制上游完整参数手册（详细参数通过 `help` 或上游文档查询，精确版本以 `package.json`、lockfile 与 `manifest.json` 为准）。技术审查细节沉淀在各包 `MAINTENANCE.md` 与 `maintenance/agent-review.md`，版本发布摘要写入 `maintenance/update-report.md`。
 
 ### 自动化会话权限与操作系统沙箱
 
 [每日维护提示词](../maintenance/daily-update.md)由隔离的本地 Pi SDK 会话加载：
 
-- **最小工具集** — 常规适配会话仅开放受控的 `list`、`read`、`write`、`edit`、`check` 五个工具（获批移植 `amox-pi-sync` 时额外提供 `ask_owner`，用于将编码阶段新发现的取舍疑问持久化保存、推送 ntfy 并原地暂停当前候选，阻止后续推送与合并）；`sync` 初审阶段则使用仅含 `list`、`read`、`submit_review` 的纯只读会话，全程不加载个人扩展、MCP、`AGENTS.md`、task-routing 或历史会话。
+- **最小工具集** — 适配会话开放受控的 `list`、`read`、`write`、`edit`、`check` 和 `ask_owner`。普通候选包和已获准移植的 fork 遇到需要决策的兼容性问题时均可暂停，通知列出问题、原因和文件；`sync` 初审阶段则使用仅含 `list`、`read`、`submit_review` 的纯只读会话，全程不加载个人扩展、MCP、`AGENTS.md`、task-routing 或历史会话。
 - **同一候选闭环与 bubblewrap 隔离** — 适配或门禁报错必须在同一份候选目录中修复并通过真实 `check`，绝不允许另起炉灶绕过断言或凭模型口头声明放行；仅在进入发布写入边界前遇到明确的临时性服务器 5xx 错误时，才交由主机持久化队列在 2 小时后重试（最多额外 3 次），详见[延迟重试规则](local-scheduler.md#服务器错误延迟重试)。由于 **Pi 的工具权限不是操作系统级沙箱**，所有候选安装与检查均在 `bubblewrap` 容器内执行：隔离进程无权访问宿主机 `HOME`、SSH 密钥或发布凭据，候选源码挂载为只读，仅对依赖安装与契约输出开放最小必要写路径（宿主机固定调度脚本自身属于受信边界）。
 
 ## 独立版本控制与精准验收范围

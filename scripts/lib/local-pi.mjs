@@ -5,6 +5,7 @@ import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { openAICodexResponsesApi } from "@earendil-works/pi-ai/compat";
 import { createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { adapterWritable, assertRegularPath, fileInventory, jsonText, lfText, readJson } from "./files.mjs";
+import { maintenancePackageIds } from "./package-selection.mjs";
 import { FORK_AREAS, validateForkReview } from "./fork-review.mjs";
 import { RemoteHttpError, isTransientServerStatus, sdkHttpStatus } from "./remote-errors.mjs";
 export function loadDailyPrompt() {
@@ -35,6 +36,9 @@ const result = (text, extra = {}) => ({ content: [{ type: "text", text }], detai
 export function createLocalTools({ repo, context, manifest, baseline, gate, plan, onCheckResult = () => {}, onOwnerDecision = () => {} }) {
   const reads = new Set();
   let pausedForOwner = false;
+  const selected = plan ? maintenancePackageIds(plan) : [];
+  const ownerPackages = manifest.packages.filter(entry => selected.includes(entry.id) && entry.maintenanceMode !== "manual-fork"
+    && (entry.maintenanceMode !== "selective-fork" || plan.forkPlans?.some(fork => fork.id === entry.id && fork.changed && fork.decision === "port")));
   const scopes = { repo, upstream: context };
   const inventory = { repo: fileInventory(repo), upstream: fileInventory(context) };
   const mutating = (path, content) => {
@@ -61,22 +65,43 @@ export function createLocalTools({ repo, context, manifest, baseline, gate, plan
     { name: "write", label: "Write lean adaptation", executionMode: "sequential", description: "Write an adapter, focused package regression, package README/MAINTENANCE.md, root README or maintenance/agent-review.md. Baseline tests are append-only. Versions, CI and check scripts are protected.",
       parameters: Type.Object({ path: Type.String(), content: Type.String({ maxLength: 500000 }) }),
       execute: async (_id, { path, content }) => { mutating(path, content); return result(`Wrote ${path}`); } },
-    { name: "edit", label: "Edit lean adaptation", executionMode: "sequential", description: "Replace one unique exact substring in an allowed file. Newly written regressions may be repaired; preserve baseline assertions.",
-      parameters: Type.Object({ path: Type.String(), oldText: Type.String({ minLength: 1 }), newText: Type.String() }),
-      execute: async (_id, { path, oldText, newText }) => {
-        if (!adapterWritable(path, manifest, plan)) throw new Error("Protected path");
-        const text = readFileSync(assertRegularPath(repo, path), "utf8");
-        if (text.split(oldText).length !== 2) throw new Error("Expected exactly one match");
-        mutating(path, text.replace(oldText, newText)); return result(`Edited ${path}`);
+    { name: "edit", label: "Edit lean adaptation", executionMode: "sequential", description: "Replace a unique exact substring. After a test failure, use migrationReason for targeted baseline test or fixture edits in the upgraded package. Preserve coverage and rerun check for owner review.",
+      parameters: Type.Object({ path: Type.String(), oldText: Type.String({ minLength: 1 }), newText: Type.String(),
+        migrationReason: Type.Optional(Type.String({ minLength: 10, maxLength: 500, description: "In Chinese explain the upstream change and equivalent coverage." })) }),
+      execute: async (_id, { path, oldText, newText, migrationReason }) => {
+        if (pausedForOwner) throw new Error("Candidate paused for owner decision");
+        if (migrationReason !== undefined) {
+          if (!baseline.has(path) || !reads.has(`repo:${path}`)) throw new Error("Read the baseline test or fixture first");
+        } else if (!adapterWritable(path, manifest, plan)) throw new Error("Protected path");
+        const target = assertRegularPath(repo, path);
+        const text = readFileSync(target, "utf8");
+        if (!oldText || text.split(oldText).length !== 2) throw new Error("Expected exactly one match");
+        const content = text.replace(oldText, () => newText);
+        if (migrationReason !== undefined) {
+          if (content.includes("\0") || content.length > 500000) throw new Error("Invalid test text");
+          gate.migrateTest(path, content, migrationReason);
+          writeFileSync(target, content);
+        } else mutating(path, content);
+        return result(`Edited ${path}`);
       } },
-    ...(plan?.forkPlans?.some(item => item.decision === "port") ? [{
-      name: "ask_owner", label: "Pause fork port for owner decision", executionMode: "sequential",
-      description: "If implementation reveals uncertain value, feature tradeoffs or compatibility, explain in Chinese and pause this candidate for the owner via ntfy. Never use this to bypass a failed test or claim release success. Host preserves the candidate and prevents further push/merge. Only available for an approved selective fork.",
-      parameters: Type.Object({ packageId: Type.String(), reason: Type.String({ minLength: 10, maxLength: 1500 }), files: Type.Array(Type.String(), { minItems: 1, maxItems: 20 }) }),
+    ...(ownerPackages.length ? [{
+      name: "ask_owner", label: "Pause candidate for owner decision", executionMode: "sequential",
+      description: "Pause the entire candidate for a genuine owner choice, including compatibility or migration tradeoffs exposed by a failed check. In Chinese state the decision needed and why, with listed local package files. Fix routine failures yourself. This stops publication and never waives checks or CI.",
+      parameters: Type.Object({ packageId: Type.Union(ownerPackages.map(entry => Type.Literal(entry.id))),
+        decision: Type.Optional(Type.String({ minLength: 1, maxLength: 500, description: "Concrete question for the owner in Chinese (required for ordinary packages)" })),
+        reason: Type.String({ minLength: 10, maxLength: 1500 }), files: Type.Array(Type.String(), { minItems: 1, maxItems: 20 }) }),
       execute: async (_id, decision) => {
-        const entry = manifest.packages.find(item => item.id === decision.packageId && item.maintenanceMode === "selective-fork");
-        if (!entry || !plan.forkPlans.some(item => item.id === entry.id && item.decision === "port")
-          || decision.files.some(path => !path.startsWith(`${entry.path}/`) || !inventory.repo.includes(path))) throw new Error("Owner decision must concern the selected fork and listed local files");
+        if (pausedForOwner) throw new Error("Candidate paused for owner decision");
+        const entry = ownerPackages.find(item => item.id === decision.packageId);
+        if (!entry || !Array.isArray(decision.files) || !decision.files.length || decision.files.length > 20
+          || decision.files.some(path => typeof path !== "string" || !path.startsWith(`${entry.path}/`) || !inventory.repo.includes(path))) {
+          throw new Error("Owner decision must concern a selected fork or staged package and its listed local files");
+        }
+        if (typeof decision.reason !== "string" || decision.reason.trim().length < 10 || decision.reason.length > 1500
+          || ((entry.maintenanceMode !== "selective-fork" || decision.decision !== undefined)
+            && (typeof decision.decision !== "string" || !decision.decision.trim() || decision.decision.length > 500))) {
+          throw new Error("Provide the owner decision and a concrete reason in Chinese");
+        }
         pausedForOwner = true;
         gate.invalidate(); await onOwnerDecision(decision);
         return result("Owner decision recorded. Stop: this candidate must not be published or merged automatically.", { terminate: true });
@@ -108,6 +133,10 @@ export function createLocalTools({ repo, context, manifest, baseline, gate, plan
         try {
           const checked = await gate.check(summary, signal);
           onCheckResult(checked.ok);
+          if (checked.review) {
+            pausedForOwner = true;
+            await onOwnerDecision(checked.review);
+          }
           return result(checked.output, checked.ok ? { terminate: true } : { isError: true });
         } catch (error) { onCheckResult(false); throw error; }
       } },

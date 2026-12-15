@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import { openHost, facadePath, goalNames, textOf } from "./host-session.mjs";
+import { openHost, facadePath, goalNames, textOf, assertGoalSummary, savedGoal } from "./host-session.mjs";
 
 const [, , scenario, mode = "print"] = process.argv;
 const sdk = await import(pathToFileURL(process.env.PI_CODING_AGENT_MODULE));
@@ -100,7 +100,8 @@ try {
       ["create_goal", "goal_questionnaire", "propose_goal_draft", "update_goal"]);
     assert.doesNotMatch(loadout.descriptions.goal, /set_goal_tasks|update_goal_task/);
     const [read] = await batch(call("get_goal", {}));
-    assert.ok(!read.details.goal.taskList);
+    assertGoalSummary(read.details.goal);
+    assert.ok(!savedGoal(read.details.goal.id).taskList);
   } else if (scenario === "router-errors") {
     await invoke("create_goal", { objective: "Router error fixture" });
     await invoke("update_goal", { status: "paused" }, /reason/i);
@@ -131,9 +132,11 @@ try {
     assert.equal(read.details.goal.id, created.details.goal.id);
     const tasks = await invoke("set_goal_tasks", { tasks: [{ id: "one", title: "One milestone" }] });
     assert.equal(outcomeOf(tasks).terminate, true, "set_goal_tasks confirmation termination survives the router");
-    assert.equal(tasks.details.goal.taskList.tasks[0].id, "one");
+    assertGoalSummary(tasks.details.goal);
+    assert.equal(savedGoal(tasks.details.goal.id).taskList.tasks[0].id, "one");
     const task = await invoke("update_goal_task", { task_id: "one", status: "complete", evidence: "Checked" });
-    assert.equal(task.details.goal.taskList.tasks[0].evidence, "Checked");
+    assertGoalSummary(task.details.goal);
+    assert.equal(savedGoal(task.details.goal.id).taskList.tasks[0].evidence, "Checked");
     const paused = await invoke("update_goal", { status: "paused", reason: "Parity review" });
     assert.equal(paused.details.goal.status, "paused");
     await draftCommand("goal", "Parity drafting fixture");
@@ -148,7 +151,8 @@ try {
     assert.equal(outcomeOf(created).terminate, false);
     const tasks = await invoke("set_goal_tasks", { tasks: [{ id: "one", title: "One milestone" }] });
     assert.equal(outcomeOf(tasks).terminate, false);
-    assert.equal(tasks.details.goal.taskList.tasks[0].id, "one");
+    assertGoalSummary(tasks.details.goal);
+    assert.equal(savedGoal(tasks.details.goal.id).taskList.tasks[0].id, "one");
     const confirm = async (command, objective) => {
       const proposed = goal("propose_goal_draft", { objective, auto_continue: false });
       nextBatch = [proposed];
@@ -204,9 +208,11 @@ try {
       content: "Result delivered", details: { id: "pending-child" } } });
     const rejected = await invoke("update_goal", { status: "complete" });
     assert.match(textOf(rejected), /Fixture rejection/);
+    assert.doesNotMatch(textOf(rejected), /<(?:dis)?approved\/>/);
     assert.equal(rejected.details.goal.status, "active");
     const approved = await invoke("update_goal", { status: "complete" });
     assert.match(textOf(approved), /Fixture approval/);
+    assert.doesNotMatch(textOf(approved), /<(?:dis)?approved\/>/);
     assert.equal(approved.details.goal.status, "complete");
   } else {
     assert.equal(scenario, "draft-history");
@@ -240,7 +246,8 @@ try {
     assert.equal(previousRead.details.page.content, read.details.page.content);
     const [restored] = await batch(call("get_goal", { section: "history" }));
     assert.equal(restored.details.goal.id, created.details.goal.id);
-    assert.equal(restored.details.goal.pauseReason, "Review revision");
+    assertGoalSummary(restored.details.goal);
+    assert.equal(savedGoal(restored.details.goal.id).pauseReason, "Review revision");
     assert.match(restored.details.page.content, /tweak/i);
   }
 } finally { await host.close(); }

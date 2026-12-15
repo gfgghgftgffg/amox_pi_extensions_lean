@@ -87,11 +87,12 @@ Additional commands (`/goal-list`, `/goal-focus`, `/goal-unfocus`, `/goal-clear`
 { "op": "help", "input": "update_goal_task" }
 ```
 
-Unknown operations, malformed JSON, and non-object `input` payloads return structured tool errors.
+Unknown operations, malformed JSON, and non-object `input` payloads return structured tool errors. When a result includes `details.goal`, it is a status summary, not a copy of the saved goal. Use `get_goal` with `section: "objective"`, `"tasks"`, or `"history"` for full detail pages (`details.page` on success).
 
 ## Operational Notes and Boundaries
 
 - **External file edits** — Ordinary reads may serve a cached snapshot; run `/goal-refresh` after editing goal files outside Pi (or use `/goal-tweak` inside Pi).
+- **Audit reports** — Approval and rejection notifications render as Markdown in the terminal. The trailing verdict marker is omitted from notifications and completion tool text, but retained in the audit ledger.
 - **Print and JSON mode** — A draft command waits for its draft turn to finish. Confirming a draft, applying a tweak, creating a goal, or confirming tasks lets the model continue in the same turn in `pi -p` and JSON mode. Interactive confirmations end the turn and hand off to Goal continuation when enabled.
 - **Provider error handling** — Non-retryable provider errors or exhausted network retries automatically pause the goal. Resolve the issue and run `/goal-resume [text]`.
 - **Verification commands** — [Upstream verification commands](https://github.com/tmonk/pi-goal-x/blob/main/docs/advanced-usage.md#verify-command) run in the project directory before auditing once trusted for that directory. On non-Windows hosts, a timeout stops the shell's process group so child processes in that group do not keep the output pipes open. Review the command before confirming a draft or tweak or using a direct goal command. On a headless host, upstream can auto-confirm drafts; set `PI_GOAL_AUTO_CONFIRM=0` to disable that. `pi-goal-x-trusted-verify.json` is stored in the Pi agent directory. The facade does not sync approvals or opt you into syncing them; keep that file out of custom sync paths unless you intend to share trust decisions.
@@ -123,7 +124,7 @@ See the [maintenance policy](https://github.com/gfgghgftgffg/amox_pi_extensions_
 <!-- amox-measurement:start -->
 | Package | Registered character proxy |
 | --- | ---: |
-| @gfgghgftgffg/pi-goal-x-lean | 1380 |
+| @gfgghgftgffg/pi-goal-x-lean | 1381 |
 | pi-goal-x | 1691 |
 
 Fixed ceil(characters / 4), not provider billing tokens.

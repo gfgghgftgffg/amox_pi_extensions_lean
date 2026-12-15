@@ -33,7 +33,7 @@ export function protectedBaseline(repo, manifest, plan) {
   return new Map(git(repo, ["ls-files", "-z"]).split("\0").filter(Boolean)
     .map((path) => [path, { text: readFileSync(assertRegularPath(repo, path), "utf8"), writable: adapterWritable(path, manifest, plan) }]));
 }
-export function validateLocalChanges(repo, manifest, baseline, generated, plan) {
+export function validateLocalChanges(repo, manifest, baseline, generated, plan, migrations = new Map()) {
   const current = new Set(git(repo, ["ls-files", "-z"]).split("\0").filter(Boolean));
   for (const [path, original] of baseline) {
     if (!existsSync(join(repo, path))) throw new Error(`Deleted baseline file: ${path}`);
@@ -41,6 +41,9 @@ export function validateLocalChanges(repo, manifest, baseline, generated, plan) 
     if (manifest.packages.some(entry => entry.maintenanceMode === "selective-fork" && path === `${entry.path}/MAINTENANCE.md`)) assertForkPolicy(original.text, actual);
     if (generated.has(path)) {
       if (actual !== generated.get(path)) throw new Error(`Protected generated file changed: ${path}`);
+    } else if (migrations.has(path)) {
+      if (actual !== migrations.get(path).content) throw new Error(`Test changed outside migration: ${path}`);
+      continue;
     } else if (!original.writable && actual !== original.text) throw new Error(`Protected file changed: ${path}`);
     if (/\/tests\//.test(path) && !lfText(actual).startsWith(lfText(original.text))) throw new Error(`Existing tests are append-only: ${path}`);
   }
@@ -112,8 +115,34 @@ export function validateForkPort(repo, manifest, plan, baseline) {
 export function createCheckGate({ repo, scratch, manifest, plan, baseCommit, baseline, generated, log = console.log,
   execute = sandboxRun }) {
   let attempt = 0, verifiedSha;
+  const failedPackages = new Set();
+  const migrations = new Map();
+  const validate = () => validateLocalChanges(repo, manifest, baseline, generated, plan, migrations);
   return {
     invalidate() { verifiedSha = undefined; },
+    migrateTest(path, content, reason) {
+      const original = baseline.get(path);
+      const entry = manifest.packages.find(pkg => path.startsWith(pkg.path + "/tests/"));
+      if (!original || !entry || !failedPackages.has(entry.id) || !plan.packagePlans.some(p => p.id === entry.id && p.versionChange === "bump")
+        || !/^(?:[\w-]+\.test\.mjs|fixtures\/[\w-]+\.(?:mjs|ts))$/.test(path.slice(entry.path.length + "/tests/".length))) {
+        throw new Error("Only existing tests and fixtures of an upgraded engine may migrate after a failed test run");
+      }
+      if (typeof reason !== "string" || reason.trim().length < 10 || reason.length > 500) throw new Error("Explain the upstream change and equivalent coverage in migrationReason");
+      // Reject obvious removals early. Only a human can confirm semantic equivalence.
+      const counts = text => {
+        const totals = new Map();
+        for (const [, name] of text.matchAll(/\b(test|it|describe|assert(?:\.\w+)?)\s*\(/g)) totals.set(name, (totals.get(name) ?? 0) + 1);
+        return totals;
+      };
+      const remaining = counts(content);
+      for (const [name, count] of counts(original.text)) {
+        if ((remaining.get(name) ?? 0) < count) throw new Error("Keep existing test cases and assertion methods during migration");
+      }
+      const disabled = text => text.match(/\.(?:skip|todo|only)\s*\(|\b(?:skip|todo|only)\s*:\s*true/g)?.length ?? 0;
+      if (!content.trim() || disabled(content) > disabled(original.text)) throw new Error("Test migration cannot disable tests");
+      verifiedSha = undefined;
+      migrations.set(path, { content, reason, packageId: entry.id });
+    },
     verified() {
       if (!verifiedSha || git(repo, ["rev-parse", "HEAD"]) !== verifiedSha || git(repo, ["status", "--porcelain"])) throw new Error("No unchanged, locally verified candidate; no publication");
       validateLocalChanges(repo, manifest, baseline, generated, plan);
@@ -121,6 +150,7 @@ export function createCheckGate({ repo, scratch, manifest, plan, baseCommit, bas
     },
     async check(summary, signal) {
       verifiedSha = undefined;
+      failedPackages.clear();
       const packageIds = selectEntries(manifest.packages.filter((entry) => entry.maintenanceMode !== "manual-fork"), maintenancePackageIds(plan)).map((entry) => entry.id);
       if (!packageIds.length) throw new Error("No package release is staged; nothing to publish");
       const releases = manifest.packages.filter((entry) => packageIds.includes(entry.id))
@@ -128,7 +158,7 @@ export function createCheckGate({ repo, scratch, manifest, plan, baseCommit, bas
       const blocks = releases.map((release) => releaseSummaryBlock({ tag: release.tag, summary }));
       if (!existsSync(join(repo, "maintenance/agent-review.md"))) throw new Error("Write the source review first");
       validateForkPort(repo, manifest, plan, baseline);
-      validateLocalChanges(repo, manifest, baseline, generated, plan);
+      validate();
       const logs = join(scratch, `checks-${++attempt}`); mkdirSync(logs, { recursive: true });
       const snapshot = join(scratch, "tool-contracts.json");
       writeFileSync(snapshot, readFileSync(join(repo, "maintenance/tool-contracts.json")));
@@ -147,7 +177,7 @@ export function createCheckGate({ repo, scratch, manifest, plan, baseCommit, bas
       measureDocs(repo, manifest, packageIds);
       const report = `# Local upstream maintenance\n\nBase: ${baseCommit}\n${releases.map((release) => `Release after verified merge: ${release.tag}`).join("\n")}\n\n${blocks.join("\n\n")}\n\nSource review: [agent-review.md](agent-review.md).\n\nThe local gate runs real tests, contracts, standalone production installs and both dependency audits. Upstream advisory findings are recorded as warnings, not release blockers. Three-platform CI and fixed-host merge acceptance remain required; this report alone is not a cross-platform attestation.\n`;
       writeFileSync(join(repo, "maintenance/update-report.md"), report); generated.set("maintenance/update-report.md", report);
-      validateLocalChanges(repo, manifest, baseline, generated, plan);
+      validate();
       const sha = checkpoint(repo);
       const scope = loadCheckScope(repo, baseCommit);
       log(`Verification scope: ${JSON.stringify(scope)}`);
@@ -155,10 +185,23 @@ export function createCheckGate({ repo, scratch, manifest, plan, baseCommit, bas
         log(`Local check ${attempt}: ${command} ${args.join(" ")}`);
         const checked = await execute({ repo, scratch, command, args, signal,
           logPath: join(logs, `${command}-${args.join("-").replaceAll("/", "_")}.log`) });
+        if (!checked.ok && !checked.timedOut && args[0] === "scripts/check-selected.mjs") {
+          for (const failure of checked.output.split(/^\s*not ok \d+/m).slice(1)) {
+            const location = failure.match(/^\s*location: ['"]\/workspace\/(packages\/[\w-]+)\/tests\//m)?.[1];
+            const entry = manifest.packages.find(pkg => pkg.path === location);
+            if (entry) failedPackages.add(entry.id);
+          }
+        }
         if (!checked.ok) return { ok: false, output: `FAILED ${command} ${args.join(" ")} (exit ${checked.status}, timeout ${checked.timedOut}):\n${failureExcerpt(checked.output)}` };
       }
       if (git(repo, ["rev-parse", "HEAD"]) !== sha || git(repo, ["status", "--porcelain"])) throw new Error("Checks changed the candidate");
-      validateLocalChanges(repo, manifest, baseline, generated, plan);
+      validate();
+      if (migrations.size) {
+        const packageId = [...new Set([...migrations.values()].map(item => item.packageId))].join("、");
+        const reason = [...migrations].map(([path, item]) => path + " — " + item.reason).join("\n");
+        return { ok: true, sha, output: "Checks passed. Baseline test migration requires review before publication.",
+          review: { packageId, files: [...migrations.keys()], decision: "请复核基线测试迁移是否保留原有覆盖。", reason, sha } };
+      }
       verifiedSha = sha;
       log(`All local checks passed for ${sha}`);
       return { ok: true, sha, output: `All local checks passed for ${sha}. Stop editing. Remote three-platform CI and fixed-host merge acceptance are still required.` };

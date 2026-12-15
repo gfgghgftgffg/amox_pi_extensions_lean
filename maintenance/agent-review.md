@@ -2,6 +2,12 @@
 
 Reverse-chronological source-review log for upstream upgrades, lean-author deltas, and local fork adaptations across the monorepo (newest entries first).
 
+## pi-goal-x 0.36.2 → 0.36.4
+
+- Reviewed the exact SHA-512-recorded npm publications in `sources.json`, not remote HEAD `119fa444054a5d96c788a9faf8e7c33f7e927a41`; neither bundles a changelog. The entrypoint, peers and Node floor are unchanged. Upstream development moves to Pi 1.10 and oxlint; local Pi 1.7 verification is retained. `goal.ts` passes TypeBox to the published `dist` shell, and `goal-tool-defs.ts` builds the existing string enums with `Type.Unsafe` rather than Pi's helper. No tool, call field or default migration. `goal-shell.ts` and `goal-engine.ts` preserve the seven registrations and lazy `_goalCore` handoff before event replay. Child context filtering and the `schedule`/`claim` hooks need no new facade code.
+- `goal-format.ts` and `goal-record.ts` replace the full record in `details.goal` with a summary (including a 200-character objective prefix plus ellipsis for longer objectives); task trees, paths and scheduler internals are no longer in that summary. `goal-core-tools.ts` still returns model text in `content[].text` and successful detail pages in `details.page`. `goal-scheduler.ts` uses the same summary for successful continuation declarations while preserving `terminate`, `wait_id` and `waitToken`.
+- `goal-completion.ts` and `goal-policy.ts` omit the trailing verdict marker from completion tool text and audit notifications, not from the ledger report. The terminal audit notification renderer in `goal-format.ts` uses Markdown for approved/rejected reports; this is separate from tool and session payloads. Old and new tool-result summaries use the fields read by `goal-render.ts`. `goal-focus.ts` still restores from the goal pool and focus entries, not tool-result details; `storage/goal-file-format.ts` and `goal-live-persist.ts` retain their formats. Whole-session sync (`packages/amox-pi-sync/core.ts`) can carry the slimmer new results without rewriting prior entries. No sync fork delta, port, path/default change, restored module or baseline advancement. Other engine and lean-author pins are unchanged; unpublished web/todo HEADs are outside this review.
+
 ## Subagents 0.26.3 → 0.27.0 and Goal X 0.36.1 → 0.36.2
 
 - Checked saved workflow records, structured result details, shutdown notifications and headless task confirmation. Tested the Router with both engine pins on Pi 1.7.0.

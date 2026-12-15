@@ -87,12 +87,13 @@ node scripts/install-extension.mjs pi-goal-x-lean
 { "op": "help", "input": "update_goal_task" }
 ```
 
-传入未知操作名、非法 JSON 或非对象 `input` 时，工具会直接返回明确的错误结果。
+传入未知操作名、非法 JSON 或非对象 `input` 时，工具会直接返回明确的错误结果。结果中的 `details.goal`（如有）是状态摘要，不是持久化目标的副本。需要完整详情时，可用 `get_goal` 的 `section: "objective"`、`"tasks"` 或 `"history"` 分页获取；成功时分页数据位于 `details.page`。
 
 ## 配置与边界说明
 
 - **外部编辑刷新** — 常规读取可能命中缓存快照；在 Pi 外部手动修改目标文件后，请执行 `/goal-refresh` 重新扫描（日常修订建议优先使用 `/goal-tweak`）。
 - **服务异常自动暂停** — 遇到不可重试的模型服务错误或耗尽网络重试上限时，目标会自动持久暂停；排障后通过 `/goal-resume [文本]` 继续。
+- **审核报告** — 通过与拒绝通知在终端中以 Markdown 渲染。通知和完成工具的文本不再显示末尾的裁决标记；审核日志仍保留它。
 - **Print 和 JSON 模式** — 草稿命令会等待草稿轮次结束。在 `pi -p` 和 JSON 模式下，确认草稿、应用修订、创建目标或确认任务后，模型会在同一轮内继续。交互会话中的确认会结束当前轮次，启用自动续跑时由目标调度器接手。
 - **验证命令** — [上游验证命令](https://github.com/tmonk/pi-goal-x/blob/main/docs/advanced-usage.md#verify-command) 针对当前项目目录获得信任后，会在该目录中先于独立审核执行。在非 Windows 系统上，验证超时会终止 shell 的进程组，避免组内子进程继续占用输出管道。确认草稿或修订、使用直接创建命令前，请检查验证命令。无界面时上游可能自动确认草稿；设置 `PI_GOAL_AUTO_CONFIRM=0` 可禁用自动确认。批准记录 `pi-goal-x-trusted-verify.json` 位于 Pi agent 目录。门面不会同步批准记录，也不会替你启用同步；除非你有意共享这些信任决定，否则请勿将此文件加入自定义同步路径。
 - **续跑与缓存诊断** — 上游可在多次空闲轮次后暂停，详见[执行限制](https://github.com/tmonk/pi-goal-x/blob/main/docs/advanced-usage.md#stopping-a-goal-that-has-gone-quiet)。仅查看状态时直接调用 `get_goal`，避免将 `goal` 路由计为一次工具调用。用量数据充足时，`/goal-status verbose` 会显示[提示词缓存诊断](https://github.com/tmonk/pi-goal-x/blob/main/docs/prompt-caching.md#seeing-the-real-hit-rate)。
@@ -123,7 +124,7 @@ node scripts/install-extension.mjs pi-goal-x-lean
 <!-- amox-measurement:start -->
 | Package | Registered character proxy |
 | --- | ---: |
-| @gfgghgftgffg/pi-goal-x-lean | 1380 |
+| @gfgghgftgffg/pi-goal-x-lean | 1381 |
 | pi-goal-x | 1691 |
 
 Fixed ceil(characters / 4), not provider billing tokens.

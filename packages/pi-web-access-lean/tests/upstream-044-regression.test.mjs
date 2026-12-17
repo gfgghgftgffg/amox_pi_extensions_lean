@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createJiti } from "jiti";
 
-const root = mkdtempSync(join(tmpdir(), "lean-web-044-"));
+const root = mkdtempSync(join(tmpdir(), "lean-web-049-"));
 process.env.PI_CODING_AGENT_DIR = root;
 process.env.PI_CODING_AGENT_SESSION_DIR = join(root, "sessions");
 process.env.PI_WEB_ACCESS_CACHE_ROOT = join(root, "cache");
@@ -18,7 +18,14 @@ for (const key of Object.keys(process.env)) {
 const config = {
   workflow: "none", toolActivation: "none", toolExposure: "deferred",
   deepseekApiKey: "offline-deepseek", deepseekBaseUrl: "https://config.example/prefix",
-  serpapiApiKey: "offline-serpapi", serpapiBaseUrl: "https://gateway.example/serpapi",
+  customSearchProviders: {
+    serpapi: {
+      url: "https://gateway.example/serpapi/search.json", method: "GET",
+      apiKey: "offline-serpapi", apiKeyQuery: "api_key",
+      query: { engine: "google", q: "{query}", num: "{count}" },
+      results: "organic_results", fields: { title: "title", url: "link", snippet: "snippet" },
+    },
+  },
   jinaApiKey: "offline-jina", jinaSearchBaseUrl: "https://gateway.example/jina",
 };
 const save = value => writeFileSync(join(root, "web-search.json"), JSON.stringify(value));
@@ -58,9 +65,9 @@ function boot() {
   return tools[0];
 }
 const rendered = result => result.content.filter(c => c.type === "text").map(c => c.text).join("\n");
-const call = (tool, op, input) => tool.execute(`044-${op}`, { op, input: JSON.stringify(input) });
+const call = (tool, op, input) => tool.execute(`049-${op}`, { op, input: JSON.stringify(input) });
 
-test("0.44 none/deferred keeps one direct facade and rejects none/direct", async () => {
+test("0.49 none/deferred keeps one direct facade and rejects none/direct", async () => {
   const tool = boot();
   for (const op of ["search", "check", "fetch", "get"]) {
     assert.match(rendered(await tool.execute("help", { op: "help", input: op })), /Advanced input must be a JSON object string/);
@@ -70,7 +77,7 @@ test("0.44 none/deferred keeps one direct facade and rejects none/direct", async
   finally { save(config); }
 });
 
-test("0.44 DeepSeek gateway keeps prefixes, environment wins, and cross-origin redirects drop authorization", async () => {
+test("0.49 DeepSeek gateway keeps prefixes, environment wins, and cross-origin redirects drop authorization", async () => {
   const tool = boot();
   process.env.PI_DEEPSEEK_BASE_URL = "https://env.example/proxy///";
   requests.length = 0;
@@ -98,7 +105,7 @@ test("0.44 DeepSeek gateway keeps prefixes, environment wins, and cross-origin r
   } finally { delete process.env.PI_DEEPSEEK_BASE_URL; }
 });
 
-test("0.44 SerpApi gateway strips query credentials across origins through the facade", async () => {
+test("0.49 custom SerpApi gateway strips query credentials across origins through the facade", async () => {
   const tool = boot();
   requests.length = 0;
   transport = request => {
@@ -122,7 +129,29 @@ test("0.44 SerpApi gateway strips query credentials across origins through the f
   assert.equal(requests.length, 2);
 });
 
-test("0.44 Jina dot queries fail without contacting the gateway", async () => {
+test("0.49 custom SerpApi filters domains locally and ignores recencyFilter", async () => {
+  const tool = boot();
+  requests.length = 0;
+  transport = () => Response.json({ organic_results: [
+    { title: "Excluded", link: "https://other.example/page" },
+    { title: "Archived", link: "https://source.example/archive", snippet: "Old result", date: "Jan 1, 2000" },
+  ] });
+  const result = await call(tool, "search", {
+    query: "archives", provider: "serpapi", domainFilter: ["source.example"], recencyFilter: "day", numResults: 1,
+  });
+  assert.notEqual(result.isError, true);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].method, "GET");
+  assert.deepEqual(Object.fromEntries(requests[0].url.searchParams), {
+    engine: "google", q: "archives", num: "6", api_key: "offline-serpapi",
+  });
+  const { results } = result.structuredContent.queries[0];
+  assert.deepEqual(results.map(item => item.url), ["https://source.example/archive"]);
+  assert.equal(results[0].snippet, "Old result");
+  assert.doesNotMatch(rendered(result), /Excluded/);
+});
+
+test("0.49 Jina dot queries fail without contacting the gateway", async () => {
   const tool = boot();
   requests.length = 0;
   transport = () => { throw new Error("Unexpected network request"); };

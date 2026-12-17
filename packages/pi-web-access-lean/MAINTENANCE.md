@@ -16,7 +16,7 @@
 
 ## 锁定的上游版本
 
-- `pi-web-access@0.48.0`（精确固定；`dependencies`；此前为 0.47.0）。
+- `pi-web-access@0.49.0`（精确固定；`dependencies`；此前为 0.48.0）。
 - Pi 宿主 peer：`@earendil-works/pi-ai`、`@earendil-works/pi-coding-agent`、`@earendil-works/pi-tui`
   均为 `>=1.1.0`，`typebox` 为 `*`（由宿主提供，`node_modules` 不安装）。
 - 开发/测试依赖：Pi 1.1.0、typebox 1.3.36、jiti 2.7.0、TypeScript 7.0.2。
@@ -448,6 +448,15 @@
 - `sources.json` 的作者提交 `c982d81368b64ff4abf71ecf59d3148a9fbb8e08` → `23fc35266b5f8eed5607ca0c270d46c6d1774fa3`。完整比较两版 `index.ts`、`package.json` 及中英文 README。422 行入口一致，工具、参数、默认值与执行逻辑没有差异。作者包与引擎 pin 从 0.47.0 移至 0.48.0，已有测量数字随文档保留。
 - 本仓已固定 `pi-web-access@0.48.0`（npm gitHead `896d75bec55e316726db287a870eb166c4e3f40c`）。本次快照只有作者版本对，没有新的引擎源码或 CHANGELOG。未发布的远端 HEAD `f5a745af5bf7c81fa55d47bf86c4afa25ac870e8` 不在审查范围内。
 - 本地四个默认名路由、五参数 execute、上游 prepareArguments、provider 字符串数组兼容、本地 PDF 分支、loader 拦截与远端返回值透传保持。沿用历史排除项，作者既有的 op 推断、对象 input、顶层合并及提示改写均未移植。双语 README 明确显式 `op`、字符串 `input` 以及用响应 ID 调用 `get` 的方式。无门面源码变化或新增网络回归，既有离线测试继续区分工具文本、结构化正文与存储正文。
+
+## 本次审查：0.48.0 → 0.49.0
+
+- `sources.json` 对应 `896d75bec55e316726db287a870eb166c4e3f40c` → `33ee3567650038168ddca0ecaa42e8177eaec29a`。比较两版 CHANGELOG、package.json、Pi 工具注册和响应契约；核对新增 custom-provider-request.ts、custom-search.ts、custom-fetch.ts、retrieval-only.ts 与 PDF 接口。依赖、peer、Node 下限不变；npm 文件表不再包含演示视频。
+- 四业务工具、五参数 execute、默认名称、prepareArguments、provider 字符串数组兼容、loader 拦截仍适用。新增可选 `objective`，由 help 披露；常驻 `op/input` 不变。常规默认 numResults=5、workflow=none、fetch=readable；只检索策略另行裁剪模型路由和模式，help 反映实际 schema。原生 fetch 新增本地 PDF，默认保留单 PDF 直读路径和返回契约。显式 `answer` 请求交给上游，确保只检索策略在读取前生效；底层共享 PDF 引擎应用只检索策略。
+- 十四个搜索 Provider 不再内置；按名称配置的 customSearchProviders 可进入显式调用、路由、allowlist，不自动进入 auto/all。上游示例不保证功能等价：Bright Data SERP 无示例（Web Unlocker 未移除），cloro 示例仅涵盖 Google 普通结果。抓取的 search1api/specstream 必须从路由移除；其它名称可配置为 customFetchProviders，远程托管需 opt-in，错误或空正文可回退。不复制被移除模块、不自动重写用户配置。
+- 带多个 URL 或查询的存储结果可不带索引列目录或跨项检索；正文仍从原始存储来源取回。工具文本可带提示，fetch 的 `structuredContent.urls[].content` 是正文或回答；未定义的可选结构字段省略，answer 用量由返回值单独透传。
+- 其余稳定引擎和三个 lean 作者 HEAD 不变；未发布远端不在审查范围。Sync 无待审差异或获批移植，不恢复功能或推进基线。
+- 首次 check 运行 43 项 Web 回归，33 通过、10 失败，未完成全部验收。旧 0.47 回归要求 Sofya 将单次调用的 `recencyFilter: "week"` 转成 `freshness` 并发送 `include_domains`；旧 0.48 回归要求 Autom 发送 `tbs=qdr:w` 与 `site:` 条件。0.49 的 `custom-search.ts` 仅填充 `{query}`/`{count}`，域名只做返回结果复筛，不能表达这两种逐次请求约束。所有者确认跟随上游。回归现校验请求不带旧过滤字段、结果按域名复筛，并继续验证鉴权、超时回退、原文续取和图像问答。批量抓取按 `details.urls`、`successful` 和 `structuredContent` 验证。常驻提示将 `get_search_content` 指向 `get`，服务商限制与批量检索放入按需帮助。
 
 ## 升级步骤
 

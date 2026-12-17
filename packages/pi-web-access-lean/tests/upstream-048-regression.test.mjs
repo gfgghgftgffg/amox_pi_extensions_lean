@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createJiti } from "jiti";
 
-const root = mkdtempSync(join(tmpdir(), "lean-web-048-"));
+const root = mkdtempSync(join(tmpdir(), "lean-web-049-"));
 process.env.PI_CODING_AGENT_DIR = root;
 process.env.PI_CODING_AGENT_SESSION_DIR = join(root, "sessions");
 process.env.PI_WEB_ACCESS_CACHE_ROOT = join(root, "cache");
@@ -15,10 +15,35 @@ process.env.METADATA_SERVER_DETECTION = "none";
 for (const key of Object.keys(process.env)) {
   if (/_BASE_URL$/.test(key) || /^(HTTP_PROXY|HTTPS_PROXY|ALL_PROXY)$/i.test(key)) delete process.env[key];
 }
+const bearer = { apiKey: "offline-key", apiKeyHeader: "Authorization", apiKeyPrefix: "Bearer " };
+const fields = { title: "title", url: "link", snippet: "snippet" };
+const autom = {
+  url: "https://api.autom.dev/v1/google/search", apiKey: "offline-key", apiKeyHeader: "X-API-Key",
+  query: { query: "{query}", num: "{count}" }, results: "organic_results", fields,
+};
 writeFileSync(join(root, "web-search.json"), JSON.stringify({
-  workflow: "none", automApiKey: "offline-key", cloroApiKey: "offline-key", specstreamApiKey: "offline-key",
+  workflow: "none",
+  customSearchProviders: {
+    autom, offlinefacts: autom,
+    cloro: {
+      url: "https://api.cloro.dev/v1/monitor/google", method: "POST", ...bearer,
+      body: { query: "{query}", country: "US" }, results: "result.organicResults", fields,
+    },
+    specstream: {
+      url: "https://api.specstream.ai/v1/web-search", ...bearer,
+      query: { q: "{query}" }, results: "data.sources", fields: { ...fields, url: "url" },
+    },
+  },
+  customFetchProviders: {
+    // The former built-in fetch name "specstream" is reserved in 0.49.
+    specstreamreader: {
+      url: "https://api.specstream.ai/v1/extract", method: "POST", ...bearer,
+      body: { urls: ["{url}"], format: "markdown" },
+      content: "data.results.0.text", title: "data.results.0.title", error: "error",
+    },
+  },
   searchRouting: { providers: ["autom", "specstream"], fallbackOn: ["network"] },
-  fetchRouting: { providers: ["http", "specstream"], allowRemoteHostedProviders: true },
+  fetchRouting: { providers: ["http", "specstreamreader"], allowRemoteHostedProviders: true },
 }));
 const originalLookup = dns.lookup, originalFetch = globalThis.fetch;
 dns.lookup = async () => [{ address: "93.184.216.34", family: 4 }];
@@ -56,18 +81,23 @@ function boot() {
   return tools[0];
 }
 const text = result => result.content.filter(c => c.type === "text").map(c => c.text).join("\n");
-const call = (tool, op, input, ctx) => tool.execute(`048-${op}`, { op, input: JSON.stringify(input) }, undefined, undefined, ctx);
+const call = (tool, op, input, ctx) => tool.execute(`049-${op}`, { op, input: JSON.stringify(input) }, undefined, undefined, ctx);
 
-test("new provider help and JSON delegation preserve filtered structured search results", async () => {
+test("search and check help discover configured custom provider names", async () => {
   const tool = boot();
   for (const op of ["search", "check"]) {
     const help = text(await tool.execute("help", { op: "help", input: op }));
-    for (const provider of ["specstream", "autom", "cloro"]) assert.match(help, new RegExp(provider));
+    for (const provider of ["specstream", "autom", "cloro", "offlinefacts"]) assert.match(help, new RegExp(provider));
   }
+});
+
+test("custom searches filter domains locally and omit recency and site restrictions from requests", async () => {
+  const tool = boot();
   for (const provider of ["specstream", "autom", "cloro"]) {
     requests.length = 0;
     const result = await call(tool, "search", { query: "offline facts", provider, domainFilter: ["source.example"], recencyFilter: "week", numResults: 2 });
     assert.notEqual(result.isError, true);
+    assert.equal(result.structuredContent.queries[0].provider, provider);
     assert.deepEqual(result.structuredContent.queries[0].results, [{ title: "Allowed source", url: "https://source.example/page", snippet: "Offline snippet" }]);
     assert.equal(result.structuredContent.queries[0].error, null);
     assert.match(text(result), /Allowed source/);
@@ -75,12 +105,12 @@ test("new provider help and JSON delegation preserve filtered structured search 
     const request = requests[0];
     if (provider === "autom") {
       assert.equal(request.headers.get("x-api-key"), "offline-key");
-      assert.equal(request.url.searchParams.get("query"), "offline facts site:source.example");
-      assert.equal(request.url.searchParams.get("tbs"), "qdr:w");
+      assert.equal(request.url.searchParams.has("tbs"), false);
+      assert.deepEqual(Object.fromEntries(request.url.searchParams), { query: "offline facts", num: "7" });
     } else {
       assert.equal(request.headers.get("authorization"), "Bearer offline-key");
-      if (provider === "cloro") assert.deepEqual(request.body, { query: "offline facts site:source.example", country: "US" });
-      else assert.equal(request.url.searchParams.get("q"), "offline facts");
+      if (provider === "cloro") assert.deepEqual(request.body, { query: "offline facts", country: "US" });
+      else assert.deepEqual(Object.fromEntries(request.url.searchParams), { q: "offline facts" });
     }
   }
 });
@@ -103,6 +133,7 @@ test("SpecStream hosted fetch retains body separately from rendered storage hint
   assert.equal(result.structuredContent.urls[0].error, null);
   assert.match(text(result), /Full content is stored/);
   assert.deepEqual(requests.map(r => r.url.href), ["https://source.example/blocked", "https://api.specstream.ai/v1/extract"]);
+  assert.equal(requests[1].headers.get("authorization"), "Bearer offline-key");
   assert.deepEqual(requests[1].body, { urls: ["https://source.example/blocked"], format: "markdown" });
   const stored = await call(tool, "get", { responseId: result.structuredContent.responseId, urlIndex: 0 });
   assert.notEqual(stored.isError, true);

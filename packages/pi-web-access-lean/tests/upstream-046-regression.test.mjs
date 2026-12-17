@@ -17,7 +17,14 @@ for (const key of Object.keys(process.env)) {
 }
 const config = {
   workflow: "none", cloudflareApiKey: "offline-key", cloudflareAccountId: "offline-account",
-  searchapiApiKey: "offline-key", tabstackApiKey: "offline-key",
+  tabstackApiKey: "offline-key",
+  customSearchProviders: {
+    searchapi: {
+      url: "https://www.searchapi.io/api/v1/search", apiKey: "offline-key", apiKeyQuery: "api_key",
+      query: { engine: "google", q: "{query}" }, results: "organic_results",
+      fields: { title: "title", url: "link", snippet: "snippet" },
+    },
+  },
   pdf: { provider: "endpoint", endpointUrl: "https://parser.example/parse" },
   fetchRouting: { providers: ["http"] },
 };
@@ -34,7 +41,7 @@ globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
   requests.push({ url: url.href, body: init?.body });
   if (url.href === "https://api.cloudflare.com/client/v4/accounts/offline-account/ai/websearch/") return Response.json({ items: [{ title: "Cloudflare source", url: "https://source.example/page", description: "Offline snippet" }] });
-  if (url.origin === "https://www.searchapi.io" && url.pathname === "/api/v1/search") return Response.json({ organic_results: [{ title: "Google source", link: "https://source.example/page", snippet: "Offline snippet" }] });
+  if (url.origin === "https://www.searchapi.io" && url.pathname === "/api/v1/search") return Response.json({ organic_results: [{ title: "Excluded", link: "https://other.example/page" }, { title: "Google source", link: "https://source.example/page", snippet: "Offline snippet" }] });
   if (url.href === "https://api.tabstack.ai/v1/research") return new Response(`event: complete\ndata: ${JSON.stringify({ report: "Cited answer [1].", metadata: { citedPages: [{ title: "Tabstack source", url: "https://source.example/page", summary: "Offline snippet" }] } })}\n\n`, { headers: { "content-type": "text/event-stream" } });
   if (url.href === "https://source.example/document") return new Response("%PDF-offline-endpoint-fixture", { headers: { "content-type": "Application/PDF" } });
   if (url.href === "https://parser.example/parse") return Response.json({ markdown: body, ...(pdfPages === undefined ? {} : { pages: pdfPages }) });
@@ -53,21 +60,31 @@ function boot() {
 const text = result => result.content.filter(c => c.type === "text").map(c => c.text).join("\n");
 const call = (tool, op, input) => tool.execute(`046-${op}`, { op, input: JSON.stringify(input) });
 
-test("0.46 help and JSON search expose all three new providers through the same facade", async () => {
+test("0.49 help lists Cloudflare, Tabstack and configured SearchApi", async () => {
   const tool = boot();
   for (const op of ["search", "check"]) {
     const help = text(await tool.execute("help", { op: "help", input: op }));
-    for (const provider of ["cloudflare", "searchapi", "tabstack"]) assert.ok(help.includes(provider));
+    for (const provider of ["cloudflare", "searchapi", "tabstack"]) assert.match(help, new RegExp(`\\b${provider}\\b`));
   }
+});
+
+test("JSON search preserves built-in behavior and filters custom SearchApi domains locally without recency", async () => {
+  const tool = boot();
   for (const provider of ["cloudflare", "searchapi", "tabstack"]) {
     requests.length = 0;
-    const result = await call(tool, "search", { query: "offline facts", provider });
+    const filters = provider === "searchapi" ? { domainFilter: ["source.example"], recencyFilter: "week" } : {};
+    const result = await call(tool, "search", { query: "offline facts", provider, ...filters });
     assert.notEqual(result.isError, true);
     assert.equal(result.structuredContent.queries[0].results[0].url, "https://source.example/page");
     assert.match(text(result), /source/i);
     assert.equal(requests.length, 1);
     if (provider === "cloudflare") assert.equal(JSON.parse(requests[0].body).provider, "ceramic");
-    if (provider === "searchapi") assert.equal(new URL(requests[0].url).searchParams.get("engine"), "google");
+    if (provider === "searchapi") {
+      // Custom search sends neither site: clauses nor time_period.
+      assert.deepEqual(Object.fromEntries(new URL(requests[0].url).searchParams), { engine: "google", q: "offline facts", api_key: "offline-key" });
+      assert.deepEqual(result.structuredContent.queries[0].results, [{ title: "Google source", url: "https://source.example/page", snippet: "Offline snippet" }]);
+      assert.doesNotMatch(text(result), /Excluded/);
+    }
     if (provider === "tabstack") {
       assert.equal(JSON.parse(requests[0].body).mode, "fast");
       assert.equal(result.structuredContent.queries[0].answer, "Cited answer [1].");

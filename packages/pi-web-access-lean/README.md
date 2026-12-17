@@ -4,7 +4,7 @@
 [![Pi](https://img.shields.io/badge/Pi-%3E%3D1.1.0-4f46e5?style=flat-square)](https://npmjs.com/package/@earendil-works/pi-coding-agent)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
-**A single-tool, low-context facade for [`pi-web-access`](https://github.com/nicobailon/pi-web-access) — cutting registered tool text by ~87%.**
+**A single-tool, low-context facade for [`pi-web-access`](https://github.com/nicobailon/pi-web-access) — cutting registered tool text by ~88%.**
 
 [简体中文](README.zh-CN.md)
 
@@ -66,7 +66,7 @@ Pass an explicit `op` alongside `input` (a search query, claim, URL, local PDF p
 **Inspect all parameters and allowed providers for an operation:**
 
 ```json
-{ "op": "help", "input": "fetch" }
+{ "op": "help", "input": "search" }
 ```
 
 **Pass advanced options as a JSON string inside `input`:**
@@ -76,14 +76,16 @@ Pass an explicit `op` alongside `input` (a search query, claim, URL, local PDF p
 ```
 
 > [!TIP]
-> Upstream hints may mention `get_search_content` when output is paginated or stored. Route those follow-up reads through `web_access` using `op: "get"` and put the response ID (or a JSON object string with extra retrieval fields) in `input`. Page bodies are returned unmodified.
+> Upstream hints may mention `get_search_content` when output is paginated or stored. Route those follow-up reads through `web_access` using `op: "get"` and put the response ID (or a JSON object string with extra retrieval fields) in `input`. For batches, omit the index to list entries or use `findText` to search them all. Page bodies are returned unmodified.
 
 ## Configuration and Boundaries
 
 - **Upstream configuration** — Search providers, API keys, routing rules, and fetch settings are read from `~/.pi/agent/web-search.json` (and upstream environment variables). See the [pi-web-access configuration guide](https://github.com/nicobailon/pi-web-access#configuration) for supported services and billing rules.
+- **Provider migration** — Search now supports named `customSearchProviders`. If a former built-in provider is rejected, consult the [upstream migration recipes](https://github.com/nicobailon/pi-web-access/blob/33ee3567650038168ddca0ecaa42e8177eaec29a/docs/custom-providers.md); old provider keys alone no longer enable it. Custom search filters domains locally after retrieval and ignores per-call `recencyFilter`. Remove `search1api` and `specstream` from fetch routes. Named `customFetchProviders` can be chained in `fetchRouting.providers`; remote hosted readers require `fetchRouting.allowRemoteHostedProviders`.
+- **Retrieval-only sessions** — Set `PI_WEB_ACCESS_RETRIEVAL_ONLY=1` or `"retrievalOnly": true` to disable upstream model routes such as page answers. Restart Pi after changing the setting and use `help` to see the available fetch modes. Configured third-party retrieval services can still receive requests.
 - **External service privacy & cost** — Queries and fetched pages may be transmitted to configured third-party search or extraction APIs and incur usage charges; review your `web-search.json` before use.
 - **Proxy enforcement** — Upstream proxy settings (including `lockProxy`) apply unchanged; omit per-call `proxy` to use your configured route.
-- **Local vs. remote PDFs** — Local PDF reads extract Markdown only and do not support upstream's structured `extract` mode; remote PDFs follow upstream routing.
+- **Local vs. remote PDFs** — Local PDFs default to Markdown extraction. Explicit `answer` requests use upstream processing and may send content to a model unless retrieval-only mode blocks the request. Direct local reads do not support structured `extract`. Remote PDFs follow upstream routing.
 - **Always-direct registration** — `web_access` registers directly on startup; upstream `toolExposure` / `toolActivation` deferral settings do not hide or defer this facade.
 
 ## Context footprint (character proxy)
@@ -91,8 +93,8 @@ Pass an explicit `op` alongside `input` (a search query, claim, URL, local PDF p
 <!-- amox-measurement:start -->
 | Package | Registered character proxy |
 | --- | ---: |
-| @gfgghgftgffg/pi-web-access-lean | 149 |
-| pi-web-access | 1110 |
+| @gfgghgftgffg/pi-web-access-lean | 130 |
+| pi-web-access | 1106 |
 
 Fixed ceil(characters / 4), not provider billing tokens.
 <!-- amox-measurement:end -->

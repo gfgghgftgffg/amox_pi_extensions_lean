@@ -9,11 +9,11 @@
 
 [简体中文](README.zh-CN.md) • [Extensions](#extensions) • [Installation](#installation) • [Development](#development) • [Attribution](#attribution)
 
-Across four lean wrappers, registered tool definitions are **83.9%** smaller.
+Across four lean wrappers, registered tool definitions are **84.0%** smaller.
 
 | Upstream tool definitions | Lean tool definitions |
 | :---: | :---: |
-| **12,904** | **2,080** |
+| **12,900** | **2,061** |
 
 The totals include all registered declarations, including those Pi hides from the model. The estimate uses `ceil(characters / 4)` per tool definition. [Tool-contract snapshot](maintenance/tool-contracts.json)
 

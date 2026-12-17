@@ -4,7 +4,7 @@
 [![Pi](https://img.shields.io/badge/Pi-%3E%3D1.1.0-4f46e5?style=flat-square)](https://npmjs.com/package/@earendil-works/pi-coding-agent)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
-**面向 [`pi-web-access`](https://github.com/nicobailon/pi-web-access) 的单工具轻量封装，减少约 87% 的常驻工具声明文本。**
+**面向 [`pi-web-access`](https://github.com/nicobailon/pi-web-access) 的单工具轻量封装，减少约 88% 的常驻工具声明文本。**
 
 [English](README.md)
 
@@ -66,7 +66,7 @@ node scripts/install-extension.mjs pi-web-access-lean
 **查询指定操作的完整参数与可用 Provider：**
 
 ```json
-{ "op": "help", "input": "fetch" }
+{ "op": "help", "input": "search" }
 ```
 
 **通过 JSON 字符串传入高级参数：**
@@ -76,14 +76,16 @@ node scripts/install-extension.mjs pi-web-access-lean
 ```
 
 > [!TIP]
-> 当工具返回结果提示使用 `get_search_content` 翻页或读取缓存时，请改用 `web_access` 的 `op: "get"` 并传入对应的响应 ID（如需附加检索字段，可在 `input` 中传入 JSON 字符串）。抓取正文原样透传，不做正则改写。
+> 当工具返回结果提示使用 `get_search_content` 翻页或读取缓存时，请改用 `web_access` 的 `op: "get"` 并传入对应的响应 ID（如需附加检索字段，可在 `input` 中传入 JSON 字符串）。批量结果可省略索引查看目录，或用 `findText` 跨条目检索。抓取正文原样透传。
 
 ## 配置与限制
 
 - **沿用上游配置** — 搜索服务商、API 密钥、路由策略与抓取参数均读取 `~/.pi/agent/web-search.json` 及上游环境变量；配置方式、支持的服务与计费规则详见[上游配置文档](https://github.com/nicobailon/pi-web-access#configuration)。
+- **服务商迁移** — 搜索支持按名称选择 `customSearchProviders`。原内置服务商若被拒绝，请参考[上游迁移示例](https://github.com/nicobailon/pi-web-access/blob/33ee3567650038168ddca0ecaa42e8177eaec29a/docs/custom-providers.md)，仅保留旧密钥不再起作用。自定义搜索在收到结果后才按域名过滤，忽略单次请求的 `recencyFilter`。请从抓取路由中移除 `search1api` 和 `specstream`。可在 `fetchRouting.providers` 中串联 `customFetchProviders`；远程托管抓取需启用 `fetchRouting.allowRemoteHostedProviders`。
+- **只检索会话** — 设置 `PI_WEB_ACCESS_RETRIEVAL_ONLY=1` 或 `"retrievalOnly": true` 可禁用页面问答等上游模型路径。修改后重启 Pi，并用 `help` 查看允许的抓取模式。已配置的第三方检索服务仍可接收请求。
 - **外部服务调用与费用** — 搜索词和页面内容可能发往所配置的第三方服务并产生费用，启用前请核对服务配置。
 - **代理策略** — 代理配置（含可选 `lockProxy`）完全沿用上游；日常调用省略 `proxy` 字段即可走默认配置路由。
-- **本地与远端 PDF 差异** — 本地 PDF 直读仅提取 Markdown，不支持上游结构化 `extract` 字段提取；远端 PDF 仍走上游标准处理流程。
+- **本地与远端 PDF 差异** — 本地 PDF 默认提取 Markdown，直读不支持结构化 `extract`。显式请求 `answer` 时由上游处理，可能向模型发送文档内容。只检索模式会拒绝该请求。远端 PDF 沿用上游流程。
 - **常驻直接注册** — `web_access` 在启动时直接注册，上游的动态延迟暴露设置（`toolExposure` / `toolActivation`）不会隐藏或推迟该入口。
 
 ## 上下文占用（字符代理）
@@ -91,8 +93,8 @@ node scripts/install-extension.mjs pi-web-access-lean
 <!-- amox-measurement:start -->
 | Package | Registered character proxy |
 | --- | ---: |
-| @gfgghgftgffg/pi-web-access-lean | 149 |
-| pi-web-access | 1110 |
+| @gfgghgftgffg/pi-web-access-lean | 130 |
+| pi-web-access | 1106 |
 
 Fixed ceil(characters / 4), not provider billing tokens.
 <!-- amox-measurement:end -->

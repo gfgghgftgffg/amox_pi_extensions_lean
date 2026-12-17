@@ -364,9 +364,14 @@ test("upstream help exposes provider and operation parameters", async () => {
   };
 
   const search = await helpText("search");
-  for (const provider of ["serpapi", "serply", "ceramic", "degoog", "keenable"]) {
+  for (const provider of ["duckduckgo", "brave", "ceramic", "degoog", "keenable"]) {
     assert.match(search, new RegExp(provider, "i"), `search help is missing ${provider}`);
   }
+  assert.doesNotMatch(search, /\b(?:serpapi|serply)\b/i);
+  assert.match(search, /"objective"/);
+  assert.match(search, /web_access \(op=get\)/);
+  assert.match(search, /ignore per-call recencyFilter/);
+  assert.match(tool.promptGuidelines.join(" "), /use get with a responseId for get_search_content/);
   assert.match(search, /"workflow"/);
   assert.match(search, /"category"/);
   assert.match(search, /"queries"/);
@@ -383,6 +388,7 @@ test("upstream help exposes provider and operation parameters", async () => {
   const get = await helpText("get");
   assert.match(get, /findText/);
   assert.match(get, /findMode/);
+  assert.match(get, /findText across/);
 });
 
 test("real upstream execute paths answer without network access", async () => {
@@ -392,10 +398,10 @@ test("real upstream execute paths answer without network access", async () => {
   const run = (op, input) => tool.execute(`probe-${op}`, { op, input }, undefined, undefined, { cwd: "C:/work" });
 
   const search = await run("search", "");
-  assert.match(search.content[0].text, /No query provided/);
+  assert.match(search.content[0].text, /No usable query/);
 
   const fetch = await run("fetch", "");
-  assert.match(fetch.content[0].text, /No URL provided/);
+  assert.match(fetch.content[0].text, /No usable URL provided/);
 
   const get = await run("get", "missing-response-id");
   assert.match(get.content[0].text, /No stored results/);

@@ -769,7 +769,7 @@
     },
     "pi-web-access": {
       "package": "pi-web-access",
-      "version": "0.48.0",
+      "version": "0.49.0",
       "entry": "node_modules/pi-web-access/dist/index.js",
       "registeredTools": [
         "web_search",
@@ -785,9 +785,9 @@
         "web_search"
       ],
       "totals": {
-        "registeredProxyTokens": 1110,
-        "activeProxyTokens": 1044,
-        "modelVisibleProxyTokens": 1044
+        "registeredProxyTokens": 1106,
+        "activeProxyTokens": 1040,
+        "modelVisibleProxyTokens": 1040
       },
       "tools": [
         {
@@ -795,21 +795,25 @@
           "active": true,
           "visible": true,
           "source": "cli",
-          "description": "Search the web for sources or answers. Full results are stored for retrieval with get_search_content by responseId. Prefer 2-4 varied queries.",
+          "description": "Search the web for sources or answers. Full results are stored for get_search_content by responseId. Prefer 2-4 varied queries.",
           "promptSnippet": "",
           "promptGuidelines": [],
           "parameters": {
             "type": "object",
             "properties": {
-              "query": {
-                "type": "string"
-              },
               "queries": {
                 "type": "array",
                 "items": {
                   "type": "string"
                 },
-                "description": "Run concurrently (up to three at a time); vary the angle"
+                "description": "Preferred; up to 3 run at once; vary the angle"
+              },
+              "query": {
+                "type": "string"
+              },
+              "objective": {
+                "type": "string",
+                "description": "Goal; Exa API, Parallel"
               },
               "numResults": {
                 "type": "integer",
@@ -856,22 +860,22 @@
                   "summary-review",
                   "auto-summary"
                 ],
-                "description": "Default none; summary-review opens the curator; auto-summary summarizes"
+                "description": "Default none; summary-review opens the curator"
               },
               "proxy": {
                 "type": "string",
-                "description": "Proxy URL; omit by default (env proxy vars ignored); \"\" forces direct"
+                "description": "Proxy URL; omit by default; \"\" forces direct"
               }
             }
           },
           "chars": {
-            "description": 142,
-            "schema": 1076,
+            "description": 127,
+            "schema": 1086,
             "snippet": 0,
             "guidelines": 0,
-            "total": 1218
+            "total": 1213
           },
-          "proxyTokens": 305
+          "proxyTokens": 304
         },
         {
           "name": "source_check",
@@ -978,7 +982,7 @@
                   "raw",
                   "answer"
                 ],
-                "description": "readable (default): extract readable content as markdown; raw: return the exact textual body using direct HTTP only; answer: answer a prompt using only fetched content."
+                "description": "readable (default): main text as markdown; raw: exact text body, direct HTTP only; no video or clone options; answer: answer a prompt from fetched content only; no auth."
               },
               "answerModel": {
                 "type": "string",
@@ -1024,10 +1028,10 @@
           },
           "chars": {
             "description": 151,
-            "schema": 1235,
+            "schema": 1236,
             "snippet": 0,
             "guidelines": 0,
-            "total": 1386
+            "total": 1387
           },
           "proxyTokens": 347
         },
@@ -1070,7 +1074,7 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 30000,
-                "description": "Characters, default the maximum"
+                "description": "Characters to return (max 30000)"
               },
               "findText": {
                 "anyOf": [
@@ -1086,7 +1090,6 @@
                       "minLength": 1,
                       "maxLength": 500
                     },
-                    "minItems": 1,
                     "maxItems": 10
                   }
                 ],
@@ -1104,12 +1107,12 @@
           },
           "chars": {
             "description": 100,
-            "schema": 660,
+            "schema": 648,
             "snippet": 0,
             "guidelines": 0,
-            "total": 760
+            "total": 748
           },
-          "proxyTokens": 190
+          "proxyTokens": 187
         },
         {
           "name": "web_enable",
@@ -1919,7 +1922,7 @@
     },
     "@gfgghgftgffg/pi-web-access-lean": {
       "package": "@gfgghgftgffg/pi-web-access-lean",
-      "version": "0.1.21",
+      "version": "0.1.22",
       "entry": "packages/pi-web-access-lean/index.ts",
       "registeredTools": [
         "web_access"
@@ -1928,9 +1931,9 @@
         "web_access"
       ],
       "totals": {
-        "registeredProxyTokens": 149,
-        "activeProxyTokens": 149,
-        "modelVisibleProxyTokens": 149
+        "registeredProxyTokens": 130,
+        "activeProxyTokens": 130,
+        "modelVisibleProxyTokens": 130
       },
       "tools": [
         {
@@ -1938,10 +1941,10 @@
           "active": true,
           "visible": true,
           "source": "cli",
-          "description": "Search, verify, fetch web or local PDF content, or continue results through one router. Use help for advanced parameters.",
+          "description": "Search the web, verify claims, fetch pages or local PDFs, and read stored results.",
           "promptSnippet": "",
           "promptGuidelines": [
-            "web_access: input is the query, claim, URL, local PDF path, or responseId for search, check, fetch, or get. Pass a JSON object string for batch or advanced parameters; use help only when fields are unclear."
+            "web_access: use get with a responseId for get_search_content hints. For batch or advanced options pass a JSON object string. For fields or providers use help with the operation name."
           ],
           "parameters": {
             "type": "object",
@@ -1961,18 +1964,18 @@
               },
               "input": {
                 "type": "string",
-                "description": "Main query, claim, URL, local PDF path, or responseId; use a JSON object string for advanced parameters"
+                "description": "Query, claim, URL, local PDF path, responseId, or a JSON object string for advanced options"
               }
             }
           },
           "chars": {
-            "description": 121,
-            "schema": 266,
+            "description": 82,
+            "schema": 254,
             "snippet": 0,
-            "guidelines": 206,
-            "total": 593
+            "guidelines": 182,
+            "total": 518
           },
-          "proxyTokens": 149
+          "proxyTokens": 130
         }
       ],
       "upstreamPackage": "pi-web-access"

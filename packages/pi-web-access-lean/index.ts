@@ -49,7 +49,7 @@ const FACADE_PARAMETERS = Type.Object({
     enum: ["search", "check", "fetch", "get", "help"],
   }),
   input: Type.Optional(Type.String({
-    description: "Main query, claim, URL, local PDF path, or responseId; use a JSON object string for advanced parameters",
+    description: "Query, claim, URL, local PDF path, responseId, or a JSON object string for advanced options",
   })),
 });
 
@@ -116,8 +116,11 @@ async function helpResult(
     : undefined;
   const text = [
     `${operation} routes to ${route.toolName}`,
-    tool.description,
+    tool.description.replaceAll("get_search_content", "web_access (op=get)")
+      .replaceAll("web_search", "search").replaceAll("source_check", "check").replaceAll("fetch_content", "fetch"),
     providerHelp,
+    providerHelp && "Select custom providers by name or via routing. They filter domains after retrieval and ignore per-call recencyFilter.",
+    operation === "get" && "Omit the index to list a batch or use findText across its entries.",
     "Advanced input must be a JSON object string matching this schema:",
     JSON.stringify(tool.parameters, null, 2),
   ].filter(Boolean).join("\n\n");
@@ -263,9 +266,9 @@ export function createWebAccessFacade(
     const facadeTool: ToolDefinition<typeof FACADE_PARAMETERS, unknown, unknown> = {
       name: "web_access",
       label: "Web Access",
-      description: "Search, verify, fetch web or local PDF content, or continue results through one router. Use help for advanced parameters.",
+      description: "Search the web, verify claims, fetch pages or local PDFs, and read stored results.",
       promptGuidelines: [
-        "web_access: input is the query, claim, URL, local PDF path, or responseId for search, check, fetch, or get. Pass a JSON object string for batch or advanced parameters; use help only when fields are unclear.",
+        "web_access: use get with a responseId for get_search_content hints. For batch or advanced options pass a JSON object string. For fields or providers use help with the operation name.",
       ],
       parameters: FACADE_PARAMETERS,
       async execute(callId, params, signal, onUpdate, ctx) {
@@ -278,7 +281,8 @@ export function createWebAccessFacade(
           throw new Error(`web_access operation is not implemented: ${params.op}`);
         }
         const parsed = parseInput(params.input ?? "", route.inputName);
-        if (params.op === "fetch" && typeof parsed.url === "string") {
+        // Let upstream enforce model policy and answer from the PDF when requested.
+        if (params.op === "fetch" && parsed.mode !== "answer" && typeof parsed.url === "string") {
           const localPdf = resolveLocalPDF(parsed.url);
           if (localPdf) {
             return executeLocalPDF(parsed.url, localPdf, parsed, signal);

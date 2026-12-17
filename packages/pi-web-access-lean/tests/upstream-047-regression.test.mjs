@@ -15,7 +15,22 @@ process.env.METADATA_SERVER_DETECTION = "none";
 for (const key of Object.keys(process.env)) {
   if (/_BASE_URL$/.test(key) || /^(HTTP_PROXY|HTTPS_PROXY|ALL_PROXY)$/i.test(key)) delete process.env[key];
 }
-const config = { workflow: "none", sofyaApiKey: "offline-key", outcrawlApiKey: "offline-key", fetchRouting: { providers: ["http"] } };
+const authenticatedPost = { method: "POST", apiKey: "offline-key", apiKeyHeader: "Authorization", apiKeyPrefix: "Bearer " };
+const config = {
+  workflow: "none", fetchRouting: { providers: ["http"] },
+  customSearchProviders: {
+    sofya: {
+      ...authenticatedPost, url: "https://sofya.co/v1/search",
+      body: { query: "{query}", search_depth: "snippets", max_results: "{count}" },
+      results: "results", fields: { title: "title", url: "url", snippet: "content" },
+    },
+    outcrawl: {
+      ...authenticatedPost, url: "https://api.outcrawl.ai/v1/search",
+      body: { query: "{query}", limit: "{count}" },
+      results: "hits", fields: { title: "title", url: "url", snippet: "snippet" },
+    },
+  },
+};
 const save = extra => writeFileSync(join(root, "web-search.json"), JSON.stringify({ ...config, ...extra }));
 save({});
 const originalLookup = dns.lookup, originalFetch = globalThis.fetch;
@@ -43,7 +58,7 @@ function boot() {
 const text = result => result.content.filter(c => c.type === "text").map(c => c.text).join("\n");
 const call = (tool, op, input) => tool.execute(`047-${op}`, { op, input: JSON.stringify(input) });
 
-test("new providers are discoverable and execute through JSON with filtered structured results", async () => {
+test("0.49 help lists configured Sofya and Outcrawl providers", async () => {
   const tool = boot();
   for (const op of ["search", "check"]) {
     const help = text(await tool.execute("help", { op: "help", input: op }));
@@ -51,18 +66,23 @@ test("new providers are discoverable and execute through JSON with filtered stru
     assert.match(help, /outcrawl/);
     assert.match(help, /omit by default/);
   }
+});
+
+test("custom Sofya and Outcrawl overfetch for local domain filtering and ignore recency", async () => {
+  const tool = boot();
   for (const provider of ["sofya", "outcrawl"]) {
     requests.length = 0;
     const result = await call(tool, "search", { query: "offline facts", provider, domainFilter: ["source.example"], recencyFilter: "week", numResults: 2 });
     assert.notEqual(result.isError, true);
     assert.deepEqual(result.structuredContent.queries[0].results, [{ title: "Allowed source", url: "https://source.example/page", snippet: provider === "sofya" ? "Sofya snippet" : "Outcrawl snippet" }]);
     assert.match(text(result), /Allowed source/);
+    assert.doesNotMatch(text(result), /Excluded/);
     assert.equal(requests.length, 1);
     assert.equal(requests[0].headers.get("authorization"), "Bearer offline-key");
     if (provider === "sofya") {
-      assert.deepEqual(requests[0].body, { query: "offline facts", search_depth: "snippets", max_results: 2, include_domains: ["source.example"], freshness: "week" });
+      assert.deepEqual(requests[0].body, { query: "offline facts", search_depth: "snippets", max_results: 7 });
     } else {
-      assert.deepEqual(requests[0].body, { query: "offline facts site:source.example", limit: 7 });
+      assert.deepEqual(requests[0].body, { query: "offline facts", limit: 7 });
     }
   }
 });

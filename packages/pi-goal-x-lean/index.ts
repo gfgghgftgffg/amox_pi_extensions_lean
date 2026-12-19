@@ -1,6 +1,10 @@
 import { registerRouter, registerStageGuidance } from "./router.ts";
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
-import goal from "pi-goal-x/extensions/goal.ts";
+import { createJiti } from "jiti";
+import * as ai from "@earendil-works/pi-ai";
+import * as agent from "@earendil-works/pi-coding-agent";
+import * as tui from "@earendil-works/pi-tui";
+import * as typebox from "typebox";
 import { registerGoalContext } from "pi-goal-x/extensions/goal-context.ts";
 import { filterGoalSessionContext, isDelegatedGoalSession } from "pi-goal-x/extensions/goal-session-safety.ts";
 import { isSubagentChild } from "./integration.ts";
@@ -43,6 +47,41 @@ type RegisteredTool = ToolDefinition<any, any, any>;
 type Upstream = (pi: ExtensionAPI) => void | Promise<void>;
 type Core = { state: { goal: { status: string; scheduler?: { owner: string } } | null } };
 
+// The published dist shares its ledger listeners between every engine in Node's
+// ESM cache. Load upstream's own lazy TS shell in a private graph per installation.
+function goal(pi: ExtensionAPI) {
+  type Ledger = {
+    onGoalLedgerEvents(listener: (events: readonly unknown[]) => void): () => void;
+    appendLedgerEventsBestEffort(...args: unknown[]): boolean;
+  };
+  let unsubscribe: (() => void) | undefined;
+  // Both goal-events and goal-service import this exact relative specifier. Keep
+  // upstream persistence and delivery intact, but own its stop handle on shutdown.
+  const scopedLedger: Ledger = {
+    onGoalLedgerEvents(listener) {
+      unsubscribe?.();
+      return unsubscribe = ledger.onGoalLedgerEvents(listener);
+    },
+    appendLedgerEventsBestEffort: (...args) => ledger.appendLedgerEventsBestEffort(...args),
+  };
+  const load = createJiti(import.meta.url, {
+    moduleCache: false, tryNative: false,
+    virtualModules: {
+      "@earendil-works/pi-ai": ai, "@earendil-works/pi-coding-agent": agent,
+      "@earendil-works/pi-tui": tui, typebox, "./goal-ledger-sink.ts": scopedLedger,
+    },
+  });
+  const { shell, ledger } = load("./runtime.ts") as { shell: Upstream; ledger: Ledger };
+  const installing = shell(pi);
+  pi.on("session_shutdown", () => {
+    // Upstream flushes on teardown and ignores shutdown from a superseded session.
+    if ((pi as ExtensionAPI & { _goalCore?: { sessionOwner?: unknown } })._goalCore?.sessionOwner) return;
+    unsubscribe?.();
+    unsubscribe = undefined;
+  });
+  return installing;
+}
+
 export function createGoalFacade(upstream: Upstream = goal): Upstream {
   return (pi) => {
     if (isDelegatedGoalSession() || isSubagentChild()) {
@@ -56,6 +95,8 @@ export function createGoalFacade(upstream: Upstream = goal): Upstream {
     const delegation = createDelegationGuard(pi, { currentSessionId: () => sessionId });
     let unsubscribeGoalActivity: (() => void) | undefined;
     pi.on("session_start", (_event, ctx) => {
+      unsubscribeGoalActivity?.();
+      unsubscribeGoalActivity = undefined;
       sessionId = ctx.sessionManager.getSessionId();
       if (ctx.mode !== "tui") return;
       unsubscribeGoalActivity = pi.events.on(GOAL_ACTIVITY_QUERY, (data) => {

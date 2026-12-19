@@ -65,6 +65,14 @@ Draft a goal interactively and confirm the plan to start:
 
 Additional commands (`/goal-list`, `/goal-focus`, `/goal-unfocus`, `/goal-clear`, `/goal-cancel`, `/goal-recovery`) are documented in the [upstream guide](https://github.com/tmonk/pi-goal-x#readme).
 
+### Optional Goal Settings
+
+Lean keeps its compact guidance and two-tool interface by default. Set [upstream options](https://github.com/tmonk/pi-goal-x/blob/main/docs/customising.md) in `~/.pi/agent/pi-goal-x-settings.json` or, for project overrides, `.pi/pi-goal-x-settings.json`. Run `/goal-refresh` to reread settings and `/goal-status` to check for errors.
+
+- **Instructions** — `instructions.goal` adds text to every model request while a goal is active. Keep it short. `instructions.draft` applies to `/goal`, `/sisyphus`, and `/goal-tweak`; `instructions.auditor` goes to the completion auditor.
+- **Terminal display** — `dashboard` controls layout, borders, and visible rows. `texts` overrides terminal wording by exact English string, preserving placeholders such as `{status}`. Neither changes model prompts.
+- **JavaScript module** — Only global settings can specify `module`. It runs code in Pi for custom `dashboard` or `onEvent` hooks, so use only files you trust. Relative paths resolve from the Pi agent directory. Run `/reload` after editing the module or `texts`. Project settings can change auditor instructions, so review them before relying on the verdict.
+
 ### Tool Dispatch
 
 `get_goal` can be called directly or routed through `goal`. All write and drafting operations use `goal` with `op` set to the operation name and `input` set to a JSON object string:

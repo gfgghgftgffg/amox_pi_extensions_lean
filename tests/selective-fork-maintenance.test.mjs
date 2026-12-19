@@ -24,7 +24,10 @@ function metadata(version = fork.upstreamVersion) {
   const npm = {}, git = {};
   for (const entry of state.manifest.packages) {
     if (entry.maintenanceMode === "selective-fork") { npm[entry.upstreamPackage] = { latestStable: version }; continue; }
-    for (const [name, version] of Object.entries(state.workspaces.find(w => w.id === entry.id).pkg.dependencies)) npm[name] = { latestStable: version, gitHead: entry.upstreamGitHead };
+    for (const [name, version] of Object.entries(state.workspaces.find(w => w.id === entry.id).pkg.dependencies)) {
+      // Only the primary npm-source package inherits its optional publication SHA.
+      npm[name] = { latestStable: version, gitHead: name === entry.upstreamPackage ? entry.upstreamGitHead : "b".repeat(40) };
+    }
     git[entry.upstreamRepository] = { head: entry.upstreamGitHead ?? "a".repeat(40) };
     if (entry.leanRepository) git[entry.leanRepository] = { head: entry.leanCommit };
   }

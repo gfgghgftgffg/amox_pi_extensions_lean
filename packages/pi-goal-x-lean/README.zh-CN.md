@@ -65,6 +65,14 @@ node scripts/install-extension.mjs pi-goal-x-lean
 
 其余辅助命令（`/goal-list`、`/goal-focus`、`/goal-unfocus`、`/goal-clear`、`/goal-cancel`、`/goal-recovery`）详见[上游文档](https://github.com/tmonk/pi-goal-x#readme)。
 
+### 可选的 Goal 设置
+
+Lean 默认仍使用精简提示和双工具接口。可在全局文件 `~/.pi/agent/pi-goal-x-settings.json` 中配置[上游选项](https://github.com/tmonk/pi-goal-x/blob/main/docs/customising.md)，也可在项目的 `.pi/pi-goal-x-settings.json` 中按项覆盖。执行 `/goal-refresh` 重新读取设置，用 `/goal-status` 查看配置错误。
+
+- **附加指令** — 目标活跃时，每次模型请求都会附带 `instructions.goal`，建议保持简短。`instructions.draft` 适用于 `/goal`、`/sisyphus` 和 `/goal-tweak`；`instructions.auditor` 发送给完成审核器。
+- **终端显示** — `dashboard` 控制面板布局、边框和显示行。`texts` 以完整英文原文为键替换终端文案，替换时需保留 `{status}` 等占位符。两者均不改变模型提示词。
+- **JavaScript 模块** — 仅全局设置可指定 `module`。模块在 Pi 进程内执行代码，可通过 `dashboard` 自定义面板或通过 `onEvent` 响应事件，因此只应加载可信文件。相对路径以 Pi agent 目录为基准。修改模块文件或 `texts` 后请执行 `/reload`。项目设置可以覆盖审核器指令，依赖审核结果前请先检查这些设置。
+
 ### 模型工具调用
 
 `get_goal` 可直接调用，也可通过 `goal` 路由调用；其余写入与起草操作统一经由 `goal` 调度（`op` 填写操作名，`input` 填写 JSON 对象字符串）：

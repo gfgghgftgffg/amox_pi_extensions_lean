@@ -19,7 +19,7 @@
       "upstreamRepository": "https://github.com/nicobailon/pi-web-access.git",
       "upstreamGitHead": "33ee3567650038168ddca0ecaa42e8177eaec29a",
       "leanRepository": "https://github.com/kunkun9527/pi-web-access-lean.git",
-      "leanCommit": "23fc35266b5f8eed5607ca0c270d46c6d1774fa3"
+      "leanCommit": "40c4a80238666e95e5ac96375f355f173b6b51a2"
     },
     {
       "id": "rpiv-todo-lean",
@@ -50,27 +50,28 @@
       "upstreamRepository": "https://github.com/tintinweb/pi-subagents.git",
       "upstreamGitHead": "932d68939b89f6c2a2fa05b1e3d880870aa51fc7",
       "leanRepository": "https://github.com/kunkun9527/pi-subagents-lean.git",
-      "leanCommit": "5c1c98022479dae54d74c692c171d3dcfe02fc8c"
+      "leanCommit": "69d753e7c244f31ca34a4610910cd4612487c8c3"
     },
     {
       "id": "pi-goal-x-lean",
       "path": "packages/pi-goal-x-lean",
       "packageName": "@gfgghgftgffg/pi-goal-x-lean",
-      "version": "0.1.15",
+      "version": "0.1.16",
       "entry": "index.ts",
       "maintenanceMode": "original-facade",
       "sourceFiles": [
         "index.ts",
         "router.ts",
         "integration.ts",
-        "delegation.ts"
+        "delegation.ts",
+        "runtime.ts"
       ],
       "upstreamPackage": "pi-goal-x",
       "upstreamEntry": "extensions/goal.ts",
-      "upstreamVersion": "0.36.4",
+      "upstreamVersion": "0.37.1",
       "upstreamRepository": "https://github.com/tmonk/pi-goal-x.git",
       "upstreamSource": "npm",
-      "upstreamRef": "npm:pi-goal-x@0.36.4",
+      "upstreamRef": "npm:pi-goal-x@0.37.1",
       "modelVisibleMetrics": true,
       "registeredTools": [
         "get_goal",

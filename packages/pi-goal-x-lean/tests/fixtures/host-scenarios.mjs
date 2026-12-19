@@ -215,19 +215,27 @@ if (scenario === "contracts") {
     assert.equal(observation.status, "paused");
   } finally { await host.close(); }
 } else if (scenario === "cohost") {
-  const paths = ["pi-web-access-lean", "rpiv-todo-lean", "pi-subagents-lean", "amox-pi-sync", "pi-goal-x-lean"]
+  const paths = ["pi-web-access-lean", "rpiv-todo-lean", "pi-subagents-lean", "amox-pi-sync",
+    "amox-high-level", "pi-task-router-lean", "pi-goal-x-lean"]
     .map(name => join(repoRoot, "packages", name, "index.ts"));
   const host = await openHost(paths);
   try {
     assert.deepEqual(host.extensions.map(extension => extension.path).sort(), [...paths].sort());
-    for (const name of ["web_access", "todo", "subagent"]) assert.ok(host.session.getActiveToolNames().includes(name));
+    for (const name of ["web_access", "todo", "subagent", "task_router"]) assert.ok(host.session.getActiveToolNames().includes(name));
     assert.ok(host.session.getAllTools().some(tool => tool.name === "read"));
     assert.ok(host.session.getAllTools().some(tool => tool.name === "write"));
     const ordinary = [...host.session.getActiveToolNames().filter(name => !goalNames.includes(name)), "read"];
     host.session.setActiveToolsByName([...ordinary, ...initialProfile]);
     // Deliberately select read but leave write disabled; goal profile changes must preserve both choices.
     host.profile(initialProfile, ordinary);
+    function reportsActive(sessionId) {
+      let active = false;
+      host.eventBus.emit("amox:goal-activity:v1", { sessionId, reportActive: () => { active = true; } });
+      return active;
+    }
+    const sessionId = host.session.sessionManager.getSessionId();
     await host.execute("create_goal", { objective: "Cohost profile fixture" });
+    assert.equal(reportsActive(sessionId), false, "print sessions do not gate Todo");
     host.profile(initialProfile, ordinary);
     await host.execute("set_goal_tasks", { tasks: [{ id: "one", title: "One milestone" }] });
     host.profile(initialProfile, ordinary);
@@ -236,6 +244,35 @@ if (scenario === "contracts") {
     await host.command("goal-unfocus");
     host.profile(initialProfile, ordinary);
     assert.ok(host.runner.getCommand("sync-status"), "sync command remains installed");
+    assert.ok(host.runner.getCommand("hl-status"), "High-Level command remains installed");
+    const input = await host.runner.emitInput("Review milestone +hl", undefined, "interactive");
+    assert.equal(input.action, "transform");
+    assert.equal(input.text, "Review milestone");
+    assert.match(textOf(await host.execute("task_router", { op: "help" })), /choices, run, workflow/);
+    assert.match(textOf(await host.execute("subagent", { op: "help", input: "run" })), /subagent_type/);
+    host.profile(initialProfile, ordinary);
+
+    // Todo captures the UI at session_start. Rebind in TUI mode with a widget sink.
+    await host.runner.emit({ type: "session_shutdown" });
+    const { initTheme } = await import(process.env.PI_CODING_AGENT_MODULE);
+    initTheme("dark");
+    let panel;
+    const uiContext = {
+      ...host.runner.createContext().ui,
+      setWidget(key, factory) {
+        if (key === "rpiv-todos") panel = factory?.({ requestRender() {} }, this.theme);
+      },
+    };
+    await host.session.bindExtensions({ mode: "tui", uiContext });
+    const todo = await host.execute("todo", { action: "create", subject: "Cohost todo" });
+    await host.runner.emit({ type: "tool_execution_end", toolCallId: "test-todo", toolName: "todo", isError: false, result: todo });
+    assert.match(panel.render(80).join("\n"), /Cohost todo/);
+    await host.execute("create_goal", { objective: "Todo visibility fixture" });
+    assert.equal(reportsActive(sessionId), true);
+    assert.equal(reportsActive("unrelated-session"), false, "a goal cannot hide another session's Todo");
+    assert.deepEqual(panel.render(80), [], "active owned goal hides Todo");
+    await host.execute("update_goal", { status: "paused", reason: "User review" });
+    assert.match(panel.render(80).join("\n"), /Cohost todo/, "pausing restores the same Todo panel");
   } finally { await host.close(); }
 } else if (scenario === "auditor") {
   const entry = fileURLToPath(new URL("./auditor.ts", import.meta.url));

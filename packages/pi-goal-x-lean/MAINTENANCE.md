@@ -4,9 +4,9 @@ Keep this file in English.
 
 ## Upstream Baseline and Packaging
 
-- **Original repository facade** — `@gfgghgftgffg/pi-goal-x-lean` depends on exact `pi-goal-x@0.36.4`; it does not copy the engine. There is no external lean-author repository for this package.
+- **Original repository facade** — `@gfgghgftgffg/pi-goal-x-lean` depends on exact `pi-goal-x@0.37.1` and `jiti@2.7.0`; it does not copy the engine. There is no external lean-author repository for this package.
 - **SHA-512 npm source verification** — Because published `pi-goal-x` releases carry no npm `gitHead` field, daily maintenance compares exact npm tarballs with SHA-512 integrity rather than inferring a Git commit or tag.
-- **Host & file contracts** — Local development verification targets Pi `1.7.0`, and the facade requires Pi `>=1.7.0 <2.0.0` (upstream allows `>=1.4.0 <2.0.0`). Helper modules (`index.ts`, `router.ts`, `integration.ts`, `delegation.ts` — notably `router.ts`) are declared published sources and must remain synchronized across `maintenance/manifest.json` (`sourceFiles`), `package.json` (`files`), and the npm archive validator.
+- **Host & file contracts** — Local development verification targets Pi `1.7.0`, and the facade requires Pi `>=1.7.0 <2.0.0` (upstream allows `>=1.4.0 <2.0.0`). Helper modules (`index.ts`, `router.ts`, `integration.ts`, `delegation.ts`, `runtime.ts`) are declared published sources and must remain synchronized across `maintenance/manifest.json` (`sourceFiles`), `package.json` (`files`), and the npm archive validator.
 
 ## Retained Runtime and Router Contract
 
@@ -52,6 +52,13 @@ python3 scripts/measure-goal-provider.py  # requires tiktoken==0.12.0
 `tests/fixtures/provider-baseline.json` stores the pre-router lean baseline tokenized with `tiktoken==0.12.0` (`gpt-4o`) against canonicalized loopback request bodies.
 
 ## Upstream Review History
+
+### Goal X 0.36.4 → 0.37.1
+
+- Compared the 0.36.4 and 0.37.0 npm snapshots from `sources.json` with the integrity-pinned 0.37.1 npm package in the lockfile; no bundled changelog. The archive adds customization docs, a settings schema and a module example. Entrypoint, peers and Node floor are unchanged. Source and compiled shells keep the seven native registrations, filter-only child path and lazy `_goalCore` publication before replay. `get_goal` still returns model text separately from compact `details.goal` and success-only `details.page`; dashboard rendering and bus events are neither of these.
+- New opt-in settings cover dashboard layout, terminal wording and extra goal/auditor/draft instructions. `settings/schema.ts` rejects `module` in project settings; upstream can import a user-selected JavaScript file from global settings and run its dashboard/event callbacks. This executes trusted code in Pi, not in a sandbox.
+- Reproduced cross-session delivery of goal creation and pause events on 0.37.1. The shared compiled ledger sink broadcasts to all engines. Instead of modifying upstream files or filtering payloads after delivery, each facade loads the shipped TypeScript shell and ledger in one private Jiti graph. The Pi and TypeBox peers come from the host. The shell still loads the engine on demand. Keep the sink in the same graph as the readers: separate loads leave the history cache stale after writes.
+- Recheck the relative imports of `./goal-ledger-sink.ts` in `goal-events.ts` and `goal-service.ts` and the `sessionOwner` teardown contract on upgrade. The scoped adapter retains the upstream unsubscribe handle and releases it after the engine flushes. The regression uses two hosts, a real reload, a global event hook and a history read before and after a pause. This isolates event delivery, not files, arbitrary global module state or intentionally shared host buses.
 
 ### Goal X 0.36.2 → 0.36.4
 

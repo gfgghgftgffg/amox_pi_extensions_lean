@@ -31,14 +31,24 @@ export async function openHost(paths, { sessionManager, sessionOptions = {}, mod
     sessionManager: sessionManager ?? host.SessionManager.inMemory(), noTools: "builtin",
   });
   const errors = [];
-  const removeErrorListener = session._extensionRunner.onError(error => errors.push(error));
+  let removeErrorListener = session._extensionRunner.onError(error => errors.push(error));
   await session.bindExtensions({ mode });
   assert.deepEqual(errors, [], "real Pi binding diagnostics");
-  const runner = session._extensionRunner;
+  let runner = session._extensionRunner;
   return {
-    session, runner, extensions: extensionsResult.extensions, errors,
+    session, get runner() { return runner; }, eventBus: loader.eventBus, extensions: extensionsResult.extensions, errors,
+    async reload() {
+      await session.reload({ beforeSessionStart: () => {
+        removeErrorListener();
+        runner = session._extensionRunner;
+        removeErrorListener = runner.onError(error => errors.push(error));
+      } });
+      this.extensions = loader.getExtensions().extensions;
+      assert.deepEqual(loader.getExtensions().errors, []);
+      assert.deepEqual(errors, []);
+    },
     tool(name) {
-      const registrations = extensionsResult.extensions.flatMap(extension => [...extension.tools.values()]);
+      const registrations = this.extensions.flatMap(extension => [...extension.tools.values()]);
       const registration = registrations.find(tool => tool.definition.name === name);
       assert.ok(registration, `registered tool ${name}`);
       return registration.definition;

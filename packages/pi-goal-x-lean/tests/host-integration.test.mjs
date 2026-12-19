@@ -46,6 +46,9 @@ for (const [scenario, title] of [
 ]) {
   test(title, { timeout: 130_000 }, () => runScenario("host-scenarios.mjs", scenario));
 }
+test("parallel Pi sessions, reload and shutdown isolate ledger notifications", { timeout: 130_000 }, () =>
+  runScenario("ledger-sessions.mjs", "ledger"));
+
 test("the facade matches upstream after an external objective edit and refresh", { timeout: 260_000 }, t => {
   const observations = {};
   const prefix = "goal-refresh upstream-parity observation: ";

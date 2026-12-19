@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { openHost, facadePath, goalNames, textOf, assertGoalSummary, savedGoal } from "./host-session.mjs";
@@ -7,11 +8,18 @@ import { openHost, facadePath, goalNames, textOf, assertGoalSummary, savedGoal }
 const [, , scenario, mode = "print"] = process.argv;
 const sdk = await import(pathToFileURL(process.env.PI_CODING_AGENT_MODULE));
 const modelRuntime = await sdk.ModelRuntime.create({ modelsPath: null, refreshOnCreate: false, allowModelNetwork: false });
+if (scenario === "audit-hold") {
+  writeFileSync(process.env.PI_GOAL_SETTINGS_FILE, JSON.stringify({ instructions: {
+    goal: "Fixture executor instruction", draft: "Fixture drafting instruction", auditor: "Fixture reviewer instruction",
+  } }));
+}
+let providerMessages;
 let nextBatch;
 const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 modelRuntime.registerProvider("fixture", { api: "openai-completions", baseUrl: "https://unused.invalid", models: [
   { id: "goal-test", name: "Goal test", reasoning: false, input: ["text"], contextWindow: 128000, maxTokens: 2048, cost },
 ], streamSimple(model, context) {
+  if (scenario === "audit-hold") providerMessages = context.messages;
   const declared = new Set();
   for (const message of context.messages.filter(message => message.role === "system")) {
     for (const tool of message.toolsRemoved ?? []) declared.delete(tool.name);
@@ -199,6 +207,12 @@ try {
     assert.equal(text.includes("Task tracking is disabled"), disabled);
   } else if (scenario === "audit-hold") {
     await invoke("create_goal", { objective: "Auditor seam fixture visible facade" });
+    await host.session.prompt("Check the active goal.");
+    const active = JSON.stringify(providerMessages);
+    assert.match(active, /Fixture executor instruction/);
+    assert.doesNotMatch(active, /Fixture (drafting|reviewer) instruction/);
+    assert.match(active, /get_goal directly/);
+    assert.match(active, /goal with op update_goal/);
     const id = `call_${randomUUID()}`;
     await host.runner.emit({ type: "tool_execution_start", toolCallId: id, toolName: "subagent", args: { op: "run" } });
     await host.runner.emit({ type: "tool_execution_end", toolCallId: id, toolName: "subagent", isError: false,
@@ -214,6 +228,14 @@ try {
     assert.match(textOf(approved), /Fixture approval/);
     assert.doesNotMatch(textOf(approved), /<(?:dis)?approved\/>/);
     assert.equal(approved.details.goal.status, "complete");
+    await draftCommand("goal", "Instruction routing fixture");
+    // Earlier goal snapshots may still be in history. Inspect only the new draft.
+    const draft = providerMessages.filter(message => message.role === "user").map(textOf)
+      .find(text => text.includes("Instruction routing fixture"));
+    assert.ok(draft, "provider received the draft prompt");
+    assert.match(draft, /Fixture drafting instruction/);
+    assert.doesNotMatch(draft, /Fixture (executor|reviewer) instruction/);
+    assert.match(JSON.stringify(providerMessages), /propose_goal_draft to open confirmation/);
   } else {
     assert.equal(scenario, "draft-history");
     await invoke("create_goal", { token_budget: -1 }, /objective|token_budget/);

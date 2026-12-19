@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { openHost, facadePath, upstreamPath, repoRoot, goalNames, initialProfile, textOf, goalFile, savedGoal, assertGoalSummary } from "./host-session.mjs";
 
 const scenario = process.argv[2];
@@ -254,7 +254,7 @@ if (scenario === "contracts") {
 
     // Todo captures the UI at session_start. Rebind in TUI mode with a widget sink.
     await host.runner.emit({ type: "session_shutdown" });
-    const { initTheme } = await import(process.env.PI_CODING_AGENT_MODULE);
+    const { initTheme } = await import(pathToFileURL(process.env.PI_CODING_AGENT_MODULE).href);
     initTheme("dark");
     let panel;
     const uiContext = {

@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync, realpathSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
+import { findPackageJSON } from 'node:module';
 import path from 'node:path';
 import { PI_RUNTIME, PI_THINKING, ROOT, loadConfig, readPiRuntimeSettings, roleInstructions, sharedInstructions } from './config.mjs';
 import { allowedTools, checkTemplate, CONFIGURED_TYPE, findNamedWorkflow, packageSources, readWorkflowFile,
@@ -22,6 +23,11 @@ const WORKFLOW_SCOPE = Symbol.for('task-router.native.workflow-scope.v1');
 const workflowScope = () => (globalThis[WORKFLOW_SCOPE] ??= new AsyncLocalStorage());
 const EXECUTOR = 'subagent';
 const ENGINE_PACKAGE = '@tintinweb/pi-subagents';
+const ROUTER_MANIFEST = path.join(ROOT, 'package.json');
+const readManifest = filename => JSON.parse(readFileSync(filename, 'utf8'));
+const hasVersion = value => typeof value === 'string' && value.trim().length > 0;
+const hasChildContext = service => service?.version === 1 && typeof service.isChildSession === 'function';
+const loadedRouter = readRouterVersion();
 const failedStatuses = new Set(['aborted', 'stopped', 'error']);
 const result = (text, details = {}, isError = false) => ({ content: [{ type: 'text', text }], details, ...(isError && { isError }) });
 
@@ -83,20 +89,90 @@ export function loadSnapshot(agentDir) {
   }
 }
 
-function executorProblem(pi, active) {
-  const tool = pi.getAllTools().find(({ name }) => name === EXECUTOR);
+function supportedEngine(version) {
+  const match = typeof version === 'string' && /^0\.(26|27)\.(0|[1-9]\d*)$/.exec(version);
+  if (!match) return false;
+  const patch = Number(match[2]);
+  return Number.isSafeInteger(patch) && (match[1] === '27' || patch >= 3);
+}
+
+function readRouterVersion(source) {
+  try {
+    const manifest = source ? path.join(path.dirname(realpathSync(source)), 'package.json') : ROUTER_MANIFEST;
+    const { version } = readManifest(manifest);
+    if (!hasVersion(version)) throw new Error('missing package version');
+    return { version, manifest: realpathSync(manifest) };
+  } catch (error) { return { error: `Could not read ${source ?? ROUTER_MANIFEST}: ${error.message}` }; }
+}
+
+const executorTool = pi => pi.getAllTools().find(({ name }) => name === EXECUTOR);
+
+function readExecutor(tool) {
+  const disk = { source: tool?.sourceInfo?.path };
+  try {
+    disk.entry = realpathSync(disk.source);
+    const pkg = readManifest(path.join(path.dirname(disk.entry), 'package.json'));
+    disk.name = pkg.name;
+    disk.leanVersion = pkg.version;
+    disk.enginePin = pkg.dependencies?.[ENGINE_PACKAGE];
+    if (disk.name === PI_RUNTIME) {
+      // Resolve from the active wrapper, not from Router. Read the manifest
+      // afresh rather than importing cached package metadata.
+      const engine = readManifest(findPackageJSON(ENGINE_PACKAGE, disk.entry));
+      disk.engineName = engine.name;
+      disk.engineVersion = engine.version;
+    }
+  } catch (error) { disk.error = error.message; }
+  return disk;
+}
+
+function executorSnapshot(pi) {
+  const tool = executorTool(pi);
+  const disk = readExecutor(tool);
+  const runtime = tool?.parameters?.[Symbol.for('@gfgghgftgffg/pi-subagents-lean.runtime.v1')];
+  return {
+    entry: disk.entry,
+    enginePin: disk.enginePin,
+    // Old wrappers cannot report what they actually loaded. At least catch
+    // updates made after startup instead of treating fresh disk data as live.
+    leanVersion: runtime === undefined ? disk.leanVersion : runtime?.leanVersion,
+    engineVersion: runtime === undefined ? disk.engineVersion : runtime?.engineVersion,
+  };
+}
+
+function executorProblem(pi, active, loaded) {
+  const tool = executorTool(pi);
   if (!tool || !active) {
     return 'Task Router requires the active pi-subagents-lean subagent tool.';
   }
-  try {
-    const root = path.dirname(realpathSync(tool.sourceInfo.path));
-    const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
-    const engine = pkg.dependencies?.[ENGINE_PACKAGE];
-    const supported = engine === '0.26.3' || (engine === '0.27.0' && pkg.version === '0.1.29');
-    if (pkg.name === PI_RUNTIME && supported
-      && globalThis[CONTEXT]?.version === 1 && typeof globalThis[CONTEXT].isChildSession === 'function') return;
-  } catch { /* Report the incompatible source below. */ }
-  return `Task Router requires ${PI_RUNTIME} with engine 0.26.3 or lean 0.1.29 with engine 0.27.0. Found subagent from ${tool.sourceInfo?.path ?? 'unknown source'}.`;
+  const disk = readExecutor(tool);
+  const router = readRouterVersion(pi.getAllTools().find(({ name }) => name === TOOL)?.sourceInfo?.path);
+  const changed = (before, after) => hasVersion(before) && hasVersion(after) && before !== after;
+  const entryChanged = changed(loaded?.entry, disk.entry);
+  const pinChanged = typeof loaded?.enginePin === 'string' && loaded.enginePin !== disk.enginePin;
+  const routerMoved = changed(loadedRouter.manifest, router.manifest);
+  const stale = routerMoved || changed(loadedRouter.version, router.version) || entryChanged || pinChanged
+    || changed(loaded?.leanVersion, disk.leanVersion) || changed(loaded?.engineVersion, disk.engineVersion);
+  const compatible = disk.name === PI_RUNTIME && disk.engineName === ENGINE_PACKAGE
+    && supportedEngine(disk.enginePin) && disk.enginePin === disk.engineVersion
+    && hasChildContext(globalThis[CONTEXT]) && hasVersion(loaded?.leanVersion)
+    && supportedEngine(loaded?.engineVersion) && hasVersion(disk.leanVersion)
+    && loadedRouter.version !== undefined && router.version !== undefined;
+  if (!stale && compatible) return;
+
+  const version = value => typeof value === 'string' ? JSON.stringify(value) : 'unknown';
+  const requirement = `Task Router requires ${PI_RUNTIME} with a v1 child-context service and an exact stable ${ENGINE_PACKAGE} pin (0.26.3 or later in 0.26.x, or 0.27.x) matching the installed engine.`;
+  return [
+    stale && 'Task Router detected a stale installation.',
+    !compatible && requirement,
+    `Found subagent from ${disk.source ?? 'unknown source'}${entryChanged ? ` (running from ${loaded.entry}, now resolves to ${disk.entry})` : ''}.`,
+    `Running: Router ${version(loadedRouter.version)}, lean ${version(loaded?.leanVersion)}, engine ${version(loaded?.engineVersion)}.`,
+    `On disk: Router ${version(router.version)}, lean ${version(disk.leanVersion)}, engine ${version(disk.engineVersion)} (pin ${version(disk.enginePin)}).`,
+    routerMoved && `Router moved from ${loadedRouter.manifest} to ${router.manifest}.`,
+    pinChanged && `The startup pin was ${version(loaded.enginePin)}.`,
+    disk.error, loadedRouter.error, router.error,
+    'Ensure compatible packages are installed, then run /reload. Restart Pi if the problem persists after /reload.',
+  ].filter(Boolean).join(' ');
 }
 
 function effectiveRoute(choice, ctx, getSupportedThinkingLevels) {
@@ -391,6 +467,7 @@ function liveAgent(pi, agentId) {
 export function installRouter(pi, host) {
   let child = false;
   let snapshot;
+  let loadedExecutor;
   let runtimeSettings;
   let settingsError;
   let activatedPackages = [];
@@ -418,7 +495,7 @@ export function installRouter(pi, host) {
   // for all factories before rechecking the context during session_start.
   const isChild = () => {
     const service = globalThis[CONTEXT];
-    return service?.version === 1 && typeof service.isChildSession === 'function' && service.isChildSession() === true;
+    return hasChildContext(service) && service.isChildSession() === true;
   };
   if (isChild()) {
     installChildGuard(pi, host.configuredScope);
@@ -465,6 +542,7 @@ export function installRouter(pi, host) {
     savedWorkflowIds = undefined;
     child = isChild();
     if (child) return;
+    loadedExecutor ??= executorSnapshot(pi);
     snapshot = loadSnapshot(host.getAgentDir());
     if (snapshot.error) ctx.ui.notify(snapshot.error, 'error');
     settingsError = undefined;
@@ -519,7 +597,7 @@ export function installRouter(pi, host) {
     if (run.error) return refusal(run.error);
     if (!run.actual) return refusal('the original route has not been verified.');
     if (!guards.routed.has(id)) return refusal('the original routed child is not on the current branch.');
-    const unavailable = executorProblem(pi, pi.getActiveTools().includes(EXECUTOR));
+    const unavailable = executorProblem(pi, pi.getActiveTools().includes(EXECUTOR), loadedExecutor);
     if (unavailable) return refusal(unavailable);
     if (settingsError || !strictFallback()) return refusal(settingsError ?? 'set fallbackSubagent to none and reload.');
     try {
@@ -592,7 +670,7 @@ export function installRouter(pi, host) {
     const options = parseRunOptions(params.input);
     const choice = snapshot.candidates.get(params.candidate);
     if (!choice) return result(`Unknown candidate '${params.candidate ?? ''}' in ${snapshot.filename}; use choices for full IDs.`, {}, true);
-    const unavailable = executorProblem(pi, ctx.tools.some(({ name }) => name === EXECUTOR));
+    const unavailable = executorProblem(pi, ctx.tools.some(({ name }) => name === EXECUTOR), loadedExecutor);
     if (unavailable) return result(unavailable, {}, true);
     if (settingsError) return result(settingsError, {}, true);
     if (!strictFallback()) {
@@ -657,7 +735,7 @@ export function installRouter(pi, host) {
     if (Object.keys(params).some(key => !['op', 'input'].includes(key))) {
       return result('workflow only accepts input JSON.', {}, true);
     }
-    const unavailable = executorProblem(pi, ctx.tools.some(({ name }) => name === EXECUTOR));
+    const unavailable = executorProblem(pi, ctx.tools.some(({ name }) => name === EXECUTOR), loadedExecutor);
     if (unavailable || settingsError) return result(unavailable ?? settingsError, {}, true);
     if (!strictFallback()) return result('Set fallbackSubagent to "none" and /reload before using routed workflows.', {}, true);
     if (runtimeSettings?.workflowsEnabled === false) return result('Lean workflows are disabled in the effective subagents.json.', {}, true);

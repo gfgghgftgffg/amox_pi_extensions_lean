@@ -12,6 +12,7 @@ import { promisify } from 'node:util';
 const lean = process.argv[2];
 assert(lean, 'Usage: npm run test:pi-native -- <installed lean package directory> [pi executable]');
 const engine = JSON.parse(readFileSync(path.join(lean, 'package.json'), 'utf8')).dependencies['@tintinweb/pi-subagents'];
+const journalReplay = /^0\.27\.(0|[1-9]\d*)$/.test(engine);
 // npm exposes pi.cmd on Windows. Launch the workspace CLI with Node without a shell.
 const pi = process.argv[3] || process.execPath;
 const piArgs = [];
@@ -81,7 +82,7 @@ export default pi => pi.on('session_start', async (_, ctx) => {
 });`);
 
 function cli(...args) {
-  const result = spawnSync(pi, [...piArgs, ...args], { cwd, env, encoding: 'utf8', timeout: 10000 });
+  const result = spawnSync(pi, [...piArgs, ...args], { cwd, env, encoding: 'utf8', timeout: 30000 });
   appendFileSync(path.join(tmp, 'cli.log'), (result.stdout ?? '') + (result.stderr ?? ''));
   if (result.error) throw result.error;
   assert.equal(result.status, 0, `${args.join(' ')} failed (logs in ${tmp})`);
@@ -158,8 +159,9 @@ try {
   const wait = predicate => new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       listeners.delete(listener);
-      reject(new Error(`Timed out waiting for Pi. Logs in ${tmp}`));
-    }, 8000);
+      const last = events.at(-1)?.type ?? "no RPC events (cold start)";
+      reject(new Error(`Timed out waiting for Pi after ${last}; exit=${proc.exitCode}. Logs in ${tmp}`));
+    }, events.length ? 20000 : 60000);
     function listener(event) {
       if (!predicate(event)) return;
       clearTimeout(timer);
@@ -513,7 +515,7 @@ return pipeline(['target'],
   const savedFailure = await prompt('Read the same guard failure after reload.', { op: 'result', agent_id: failedId }, 'subagent');
   assert.equal(savedFailure.isError, true, JSON.stringify(savedFailure));
   const expectedSaved = { ...failedResult.result.details };
-  if (engine === '0.27.0') {
+  if (journalReplay) {
     assert.equal(expectedSaved.cost, 0);
     delete expectedSaved.cost; // Upstream's saved result omits live usage fields.
   }
@@ -528,7 +530,7 @@ return pipeline(['target'],
   assert.equal(coldRoutedReplay.isError, true);
   assert.match(JSON.stringify(coldRoutedReplay.result.content), /After reload, start a new routed workflow/);
   assert(!requests.slice(stageStart).some(request => request.child));
-  if (engine === '0.27.0') {
+  if (journalReplay) {
     const savedNative = await settleWorkflow('Replay a saved ordinary workflow with its original args.', 'subagent', {
       op: 'workflow', input: JSON.stringify({ resumeFromRunId: native.workflow.id, args: { brief: ordinaryBrief } }),
     });
@@ -547,7 +549,7 @@ return pipeline(['target'],
       json('settings.json', { ...settings, packages });
       stageStart = requests.length;
       action = [{ name: 'task_router', args: { op: 'run', candidate: 'audit:default', task: 'HEADLESS AUDIT WITH CHANGED THINKING' } }];
-      const headlessRun = promisify(execFile)(pi, [...piArgs, '--mode', 'json', '--offline', '--no-mcp', '--no-session', '--model', 'test-a/parent', 'Wait for the automatic background result.'], { cwd, env, timeout: 12000 });
+      const headlessRun = promisify(execFile)(pi, [...piArgs, '--mode', 'json', '--offline', '--no-mcp', '--no-session', '--model', 'test-a/parent', 'Wait for the automatic background result.'], { cwd, env, timeout: 45000 });
       headlessRun.child.stdin.end();
       const headless = await headlessRun;
       writeFileSync(path.join(tmp, `headless-${order}.jsonl`), headless.stdout);

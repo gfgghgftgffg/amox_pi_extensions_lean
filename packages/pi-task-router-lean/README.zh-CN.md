@@ -8,7 +8,7 @@
 
 - Pi `>=1.7.0`。自定义工具模板需要 Pi 提供兼容的工具注册接口。
 - Node.js `22.19+`
-- `pi-subagents-lean` `0.1.29`，引擎 `@tintinweb/pi-subagents` 固定为 `0.27.0`。仍支持引擎固定为 `0.26.3` 的 lean 版本。
+- 提供 v1 子会话接口的 `pi-subagents-lean`。引擎 `@tintinweb/pi-subagents` 必须精确锁定到 `0.26.x`（从 `0.26.3` 起）或 `0.27.x` 的稳定版，且安装版本与声明一致。升级任一包后在已打开的会话执行 `/reload`，若仍提示版本不一致则重启 Pi。`choices` 只列出候选，实际派发请用 `run`。
 - 可选：`pi-web-access-lean`（联网检索需要）
 
 ## 快速开始

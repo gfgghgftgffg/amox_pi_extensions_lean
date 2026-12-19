@@ -50,6 +50,30 @@ test("optional child-context reader checks the service at call time", () => {
   }
 });
 
+test("runtime versions are local to the registered tool and invisible to JSON schemas", async () => {
+  const { createSubagentsFacade } = await jiti.import(facadePath);
+  const facade = createSubagentsFacade(() => {});
+  const previous = globalThis[contextKey];
+  const tools = [];
+  try {
+    const pi = { registerTool(tool) { tools.push(tool); } };
+    facade(pi);
+    facade(pi);
+    const require = createRequire(import.meta.url);
+    const runtime = Symbol.for("@gfgghgftgffg/pi-subagents-lean.runtime.v1");
+    assert.notEqual(tools[0].parameters, tools[1].parameters);
+    for (const { parameters } of tools) {
+      assert.deepEqual(parameters[runtime], {
+        leanVersion: require("../package.json").version,
+        engineVersion: require("@tintinweb/pi-subagents/package.json").version,
+      });
+      assert.ok(Object.isFrozen(parameters[runtime]));
+      assert.equal(Object.getOwnPropertyDescriptor(parameters, runtime).enumerable, false);
+      assert.doesNotMatch(JSON.stringify(parameters), /leanVersion|engineVersion/);
+    }
+  } finally { restoreGlobal(contextKey, previous); }
+});
+
 test("checker registry deduplicates functions and prunes weak references on query and activation", async () => {
   const { createSubagentsFacade } = await jiti.import(facadePath);
   const facade = createSubagentsFacade(() => {});
@@ -184,6 +208,8 @@ test("real Pi loader preserves child markers across same cwd, cross cwd and cach
       try {
         assert.deepEqual(extensionsResult.errors, []);
         assert.equal(session.getAllTools().find((tool) => tool.name === "context_probe")?.description, expected);
+        const executor = session.getAllTools().find(tool => tool.name === "subagent");
+        if (expected === "parent") assert.equal(executor.parameters[Symbol.for("@gfgghgftgffg/pi-subagents-lean.runtime.v1")].leanVersion, require("../package.json").version);
         return { loader, driver: globalThis[driverKey] };
       } finally { session.dispose(); }
     }

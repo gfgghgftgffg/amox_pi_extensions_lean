@@ -1,5 +1,7 @@
 // pi-subagents-lean: one provider-facing facade over the full subagents runtime.
 // Complete operation schemas stay local and are disclosed through help on demand.
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 // Upstream 0.20.0 moved to the `typebox` v1 package (host-provided peer);
 // validating its schemas with the old @sinclair/typebox guard is unsupported.
@@ -16,6 +18,13 @@ const CHILD_CONTEXT_SERVICE = Symbol.for(
 const REGISTER_CHILD_CONTEXT = Symbol.for(
   "@gfgghgftgffg/pi-subagents-lean.context.register.v1",
 );
+
+// Capture at module load, not dispatch: an in-place npm update can replace both
+// manifests while this factory and its upstream imports are still live.
+const runtime = Object.freeze({
+  leanVersion: JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version as string,
+  engineVersion: JSON.parse(readFileSync(createRequire(import.meta.url).resolve("@tintinweb/pi-subagents/package.json"), "utf8")).version as string,
+});
 
 type ChildContextChecker = () => boolean;
 type ChildContextService = {
@@ -258,7 +267,12 @@ export function createSubagentsFacade(
         return target.execute(callId, routedParams, signal, onUpdate, executionContext);
       },
     };
-    pi.registerTool(decorateWithCollapsedDisplay(facadeTool));
+    // Pi exposes the same parameters object via getAllTools. Bind the snapshot
+    // to this registration, not the process-wide child-context registry: a
+    // project executor can shadow a different globally installed copy.
+    const tool = decorateWithCollapsedDisplay(facadeTool);
+    Object.defineProperty(tool.parameters, Symbol.for("@gfgghgftgffg/pi-subagents-lean.runtime.v1"), { value: runtime });
+    pi.registerTool(tool);
   };
 }
 

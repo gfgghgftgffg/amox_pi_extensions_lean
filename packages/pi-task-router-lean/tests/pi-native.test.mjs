@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -21,6 +22,12 @@ options = [
 ]
 `;
 const run = { op: 'run', candidate: 'audit:default', task: 'Original bounded brief.\n  Indent and punctuation stay intact.\n' };
+const workflow = { op: 'workflow', input: JSON.stringify({
+  script: `export const meta = { name: 'test', description: 'Verify the executor' };`, candidates: ['audit:default'],
+}) };
+const enginePackage = '@tintinweb/pi-subagents';
+const pin = version => ({ [enginePackage]: version });
+const childContext = { version: 1, isChildSession: () => false };
 
 function fixture(t) {
   const dir = mkdtempSync(path.join(tmpdir(), 'router-native-unit-'));
@@ -30,12 +37,18 @@ function fixture(t) {
   mkdirSync(toolDir);
   const toolPath = path.join(toolDir, 'index.ts');
   writeFileSync(toolPath, '');
-  const manifest = { name: '@gfgghgftgffg/pi-subagents-lean', version: '0.1.26', dependencies: { '@tintinweb/pi-subagents': '0.26.3' } };
+  const manifest = { name: '@gfgghgftgffg/pi-subagents-lean', version: '0.1.26', dependencies: pin('0.26.3') };
   const writeManifest = overrides => writeFileSync(path.join(toolDir, 'package.json'), JSON.stringify({ ...manifest, ...overrides }));
+  const engineDir = path.join(toolDir, 'node_modules', enginePackage);
+  mkdirSync(engineDir, { recursive: true });
+  const writeEngine = (version = '0.26.3', name = enginePackage) => {
+    writeFileSync(path.join(engineDir, 'package.json'), JSON.stringify({ name, version }));
+  };
   writeManifest();
+  writeEngine();
   writeFileSync(path.join(dir, 'subagents.json'), '{"fallbackSubagent":"none"}');
   t.after(() => { delete globalThis[CONTEXT]; rmSync(dir, { recursive: true, force: true }); });
-  return { dir, filename, writeConfig, toolPath, writeManifest };
+  return { dir, filename, writeConfig, toolPath, writeManifest, writeEngine };
 }
 
 test('configured scope ignores quoted parent markers and requires actual built-in tool provenance', async () => {
@@ -72,7 +85,7 @@ test('configured scope ignores quoted parent markers and requires actual built-i
   assert.equal(child.agent.prepareRequest(), 'prepared');
 });
 
-function simulatedHost({ dir, toolPath }) {
+function simulatedHost({ dir, toolPath, runtime }, install = installRouter) {
   const handlers = new Map();
   const fakeModel = { provider: 'parent', id: 'same-model', api: 'openai-completions' };
   let tool;
@@ -81,7 +94,8 @@ function simulatedHost({ dir, toolPath }) {
     registerTool,
     on: (name, handler) => handlers.set(name, handler),
     events: { on() {} },
-    getAllTools: () => [{ name: 'subagent', sourceInfo: { path: toolPath } }],
+    getAllTools: () => [{ name: 'subagent', sourceInfo: { path: toolPath },
+      parameters: { [Symbol.for('@gfgghgftgffg/pi-subagents-lean.runtime.v1')]: runtime } }],
     getActiveTools: () => ['subagent'],
   };
   const parseFrontmatter = text => ({ frontmatter: Object.fromEntries(text.split('---')[1].trim().split('\n').map(line => {
@@ -89,7 +103,7 @@ function simulatedHost({ dir, toolPath }) {
     const value = line.slice(colon + 1).trim();
     return [line.slice(0, colon), value === 'true' ? true : value === 'false' ? false : value];
   })) });
-  installRouter(pi, { getAgentDir: () => dir, getSupportedThinkingLevels: () => ['off', 'low'], parseFrontmatter, listPackages: () => [] });
+  install(pi, { getAgentDir: () => dir, getSupportedThinkingLevels: () => ['off', 'low'], parseFrontmatter, listPackages: () => [] });
   const ctx = {
     cwd: dir,
     ui: { notify() {} },
@@ -314,48 +328,175 @@ test('preflight rejects unknown candidates, missing executors, unavailable exact
   await assert.rejects(execute(run), /is a virtual model/);
 });
 
-test('executor provenance accepts only verified lean sources and exact engine pins', async t => {
+test('executor provenance accepts independently versioned lean wrappers with supported exact engine pins', async t => {
   const local = fixture(t);
   local.writeConfig(original + '\n' + configured);
-  const context = { version: 1, isChildSession: () => false };
-  globalThis[CONTEXT] = context;
-  const { ctx, execute, pi, start } = simulatedHost(local);
-  start();
-  const script = `export const meta = { name: 'test', description: 'Verify the executor' };`;
-  const workflow = { op: 'workflow', input: JSON.stringify({ script, candidates: ['audit:default'] }) };
-  const diagnostic = /requires @gfgghgftgffg\/pi-subagents-lean with engine 0\.26\.3 or lean 0\.1\.29 with engine 0\.27\.0/;
+  globalThis[CONTEXT] = childContext;
+  const diagnostic = /requires @gfgghgftgffg\/pi-subagents-lean.*v1 child-context service.*exact stable.*0\.26\.3 or later in 0\.26\.x, or 0\.27\.x/;
   let dispatches = 0;
-  ctx.executeTool = async () => {
-    dispatches++;
-    return { isError: true, result: { content: [{ type: 'text', text: 'delegated' }] } };
+  const activate = () => {
+    const host = simulatedHost(local);
+    host.ctx.executeTool = async (_name, { op }) => {
+      dispatches++;
+      const details = op === 'run' ? { status: 'background', agentId: 'a', subagentType: 'task-router-native-verify' }
+        : { taskId: 'wf_test11' };
+      return { result: { content: [{ type: 'text', text: 'delegated' }], details } };
+    };
+    host.pi.appendEntry = () => {};
+    host.start();
+    return host;
   };
-  const pinned = engine => ({ '@tintinweb/pi-subagents': engine });
-  for (const manifest of [undefined, { version: '0.1.29', dependencies: pinned('0.27.0') }]) {
-    local.writeManifest(manifest);
-    for (const params of [run, workflow]) assert.equal((await execute(params)).content[0].text, 'delegated');
+  const rejects = async (execute, reason = diagnostic) => {
+    for (const params of [run, workflow]) {
+      const denied = await execute(params);
+      assert.equal(denied.isError, true);
+      assert.match(denied.content[0].text, reason);
+    }
+  };
+  const accepted = [['0.1.26', '0.26.3'], ['0.2.1', '0.26.4'], ['0.1.26', '0.27.0'], ['1.2.3', '0.27.12']];
+  for (const [version, engine] of accepted) {
+    local.writeManifest({ version, dependencies: pin(engine) });
+    local.writeEngine(engine);
+    const { execute } = activate();
+    for (const params of [run, workflow]) {
+      const dispatched = await execute(params);
+      assert.equal(dispatched.isError, undefined);
+      assert.equal(dispatched.content[0].text, 'delegated');
+    }
   }
-  assert.equal(dispatches, 4);
-  for (const manifest of [
-    { dependencies: pinned('0.27.0') },
-    { version: '0.1.29', dependencies: pinned('^0.27.0') },
-    { version: '0.1.29', dependencies: pinned('0.27.1') },
-    { dependencies: pinned('~0.26.3') },
-    { name: '@tintinweb/pi-subagents' },
-  ]) {
-    local.writeManifest(manifest);
-    for (const params of [run, workflow]) assert.match((await execute(params)).content[0].text, diagnostic);
+  const rejected = [undefined, '0.25.99', '0.26.2', '0.28.0', '1.27.1', '^0.27.0', '~0.26.3', '0.26.3 - 0.27.1',
+    '0.27.0-rc.1', '0.27.0+build', '0.27.01', '0.027.1', '0.27', '0.27.1\n'];
+  for (const engine of rejected) {
+    local.writeManifest({ dependencies: pin(engine) });
+    local.writeEngine(engine);
+    await rejects(activate().execute);
   }
-  local.writeManifest({ version: '0.1.29', dependencies: pinned('0.27.0') });
-  for (const incompatible of [undefined, { ...context, version: 2 }, { version: 1 }]) {
+  local.writeManifest({ dependencies: pin('0.27.0') });
+  local.writeEngine('0.27.1');
+  await rejects(activate().execute, /On disk: .*engine "0\.27\.1" \(pin "0\.27\.0"\)/);
+  local.writeEngine('0.27.0', 'not-the-engine');
+  await rejects(activate().execute);
+  local.writeEngine('0.27.0');
+  local.writeManifest({ name: enginePackage, dependencies: pin('0.27.0') });
+  await rejects(activate().execute);
+  local.writeManifest({ dependencies: pin('0.27.0') });
+  for (const incompatible of [undefined, { ...childContext, version: 2 }, { version: 1 }]) {
     globalThis[CONTEXT] = incompatible;
-    assert.match((await execute(run)).content[0].text, diagnostic);
+    await rejects(activate().execute);
   }
-  globalThis[CONTEXT] = context;
+  globalThis[CONTEXT] = childContext;
+  const { pi, execute } = activate();
   const source = path.join(local.dir, 'unrelated-extension.js');
   writeFileSync(source, '');
   pi.getAllTools = () => [{ name: 'subagent', sourceInfo: { path: source } }];
-  assert.match((await execute(run)).content[0].text, diagnostic);
-  assert.equal(dispatches, 4);
+  await rejects(execute);
+  assert.equal(dispatches, accepted.length * 2);
+});
+
+test('legacy wrappers use the startup disk baseline for run and workflow', async t => {
+  const local = fixture(t);
+  local.writeConfig(original + '\n' + configured);
+  globalThis[CONTEXT] = childContext;
+  const { execute, start } = simulatedHost(local);
+  start();
+  local.writeManifest({ dependencies: pin('0.26.4') });
+  const pinOnly = await execute(run);
+  assert.equal(pinOnly.isError, true);
+  assert.match(pinOnly.content[0].text, /stale installation/);
+  assert.match(pinOnly.content[0].text, /On disk: .*engine "0\.26\.3" \(pin "0\.26\.4"\)\. The startup pin was "0\.26\.3"/);
+  local.writeManifest({ version: '0.1.30', dependencies: pin('0.27.1') });
+  local.writeEngine('0.27.1');
+  // A new session on the same activation does not mean fresh wrapper code.
+  start();
+  for (const params of [run, workflow]) {
+    const denied = await execute(params);
+    assert.equal(denied.isError, true);
+    const message = denied.content[0].text;
+    assert.match(message, /stale installation/);
+    assert.match(message, /Running: .*lean "0\.1\.26", engine "0\.26\.3"/);
+    assert.match(message, /On disk: .*lean "0\.1\.30", engine "0\.27\.1"/);
+    assert.match(message, /\/reload.*Restart Pi/);
+  }
+  assert.equal((await execute({ op: 'choices' })).isError, undefined);
+  const fresh = simulatedHost(local);
+  fresh.start();
+  fresh.ctx.executeTool = async () => ({ result: { content: [{ type: 'text', text: 'delegated after reload' }],
+    details: { agentId: 'a', subagentType: 'task-router-native-verify', status: 'background' } } });
+  assert.equal((await fresh.execute(run)).content[0].text, 'delegated after reload');
+});
+
+test('runtime metadata detects stale lean or engine even when Router starts after the disk update', async t => {
+  const local = fixture(t);
+  local.writeConfig(original + '\n' + configured);
+  local.writeManifest({ version: '0.1.30', dependencies: pin('0.27.1') });
+  local.writeEngine('0.27.1');
+  for (const [leanVersion, engineVersion] of [['0.1.29', '0.27.1'], ['0.1.30', '0.27.0']]) {
+    globalThis[CONTEXT] = childContext;
+    local.runtime = { leanVersion, engineVersion };
+    const { execute, start } = simulatedHost(local);
+    start();
+    for (const params of [run, workflow]) {
+      const denied = await execute(params);
+      assert.equal(denied.isError, true);
+      assert.match(denied.content[0].text, /stale installation/);
+      assert(denied.content[0].text.includes(`lean "${leanVersion}", engine "${engineVersion}"`));
+      assert.match(denied.content[0].text, /On disk: .*lean "0\.1\.30", engine "0\.27\.1"/);
+      assert.match(denied.content[0].text, /\/reload.*Restart Pi/);
+    }
+  }
+  // A separate global install must not supply the active project tool's version.
+  globalThis[CONTEXT] = { ...childContext, runtime: { leanVersion: '0.1.99', engineVersion: '0.26.3' } };
+  local.runtime = { leanVersion: '0.1.30', engineVersion: '0.27.1' };
+  const { ctx, execute, start } = simulatedHost(local);
+  start();
+  ctx.executeTool = async () => ({ result: { content: [{ type: 'text', text: 'delegated' }],
+    details: { agentId: 'a', subagentType: 'task-router-native-verify', status: 'background' } } });
+  assert.equal((await execute(run)).content[0].text, 'delegated');
+});
+
+test('Router notices retargeted installation paths even with the same version', async t => {
+  const local = fixture(t);
+  local.writeConfig(original + '\n' + configured);
+  globalThis[CONTEXT] = childContext;
+  const { pi, execute, start } = simulatedHost(local);
+  const link = path.join(local.dir, 'active-router');
+  fs.symlinkSync(ROOT, link, 'junction');
+  const getAllTools = pi.getAllTools;
+  pi.getAllTools = () => [...getAllTools(), { name: 'task_router', sourceInfo: { path: path.join(link, 'index.ts') } }];
+  start();
+  const other = path.join(local.dir, 'next');
+  mkdirSync(other);
+  fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(other, 'package.json'));
+  writeFileSync(path.join(other, 'index.ts'), '');
+  fs.unlinkSync(link);
+  fs.symlinkSync(other, link, 'junction');
+  assert.match((await execute(run)).content[0].text, /stale installation.*Router moved.*reload/);
+});
+
+test('Router checks its loaded package version against disk even across a new session', async t => {
+  const local = fixture(t);
+  local.writeConfig(original + '\n' + configured);
+  globalThis[CONTEXT] = childContext;
+  const sourceManifest = path.join(ROOT, 'package.json');
+  const manifest = JSON.parse(readFileSync(sourceManifest, 'utf8'));
+  const read = readFileSync;
+  let version = '0.9.1';
+  const mock = t.mock.method(fs, 'readFileSync', (file, ...args) => file === sourceManifest
+    ? JSON.stringify({ ...manifest, version }) : read(file, ...args));
+  syncBuiltinESMExports();
+  t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
+  const { installRouter: loaded } = await import('../src/pi-native.mjs?router-version-test');
+  version = '0.9.2';
+  const { execute, start } = simulatedHost(local, loaded);
+  start();
+  for (const params of [run, workflow]) {
+    const denied = await execute(params);
+    assert.equal(denied.isError, true);
+    assert.match(denied.content[0].text, /stale installation/);
+    assert.match(denied.content[0].text, /Running: Router "0\.9\.1"/);
+    assert.match(denied.content[0].text, /On disk: Router "0\.9\.2"/);
+    assert.match(denied.content[0].text, /\/reload.*Restart Pi/);
+  }
 });
 
 test('workflow preflight rejects invalid candidates and requires a native launch receipt', async t => {
@@ -434,6 +575,11 @@ test('routed workflow markers guard native replay across reload and respect bran
   assert.equal((await rawReplay(id, { parentToolCallId: 'unrelated-call' })).block, true);
   assert.equal(await rawReplay(nativeId), undefined);
   await workflow(resume);
+  local.writeManifest({ version: '0.1.30' });
+  const stale = await workflow(resume);
+  assert.equal(stale.isError, true);
+  assert.match(stale.content[0].text, /stale installation/);
+  local.writeManifest();
   const routedLeaf = leaf;
   leaf = beforeRun;
   assert.equal((await rawReplay(id)).block, true, 'live native replay can find an abandoned branch run');
@@ -494,6 +640,15 @@ test('live resume distinguishes saved, missing, and live agents and removes repl
   pi.events.emit = () => reply({ success: true, data: { agent } });
   assert.equal(await resume(), undefined);
   assert.equal(reply, undefined);
+  local.writeEngine('0.26.4');
+  pi.events.emit = () => assert.fail('Stale installations must be rejected before live agent lookup');
+  const stale = await resume();
+  assert.equal(stale.block, true);
+  assert.match(stale.reason, /cannot resume a: Task Router detected a stale installation/);
+  assert.match(stale.reason, /Running: .*engine "0\.26\.3"/);
+  assert.match(stale.reason, /On disk: .*engine "0\.26\.4"/);
+  assert.match(stale.reason, /\/reload.*Restart Pi/);
+  local.writeEngine();
   leaf = null;
   assert.match((await resume()).reason, /not on the current branch/);
   assert.equal(reply, undefined);

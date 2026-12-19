@@ -66,6 +66,8 @@
 
 ## 只读 child-context 桥接
 
+各 `subagent` 工具参数对象的不可枚举 `Symbol.for("@gfgghgftgffg/pi-subagents-lean.runtime.v1")` 属性记录门面模块加载时读取的包装版本和实际解析的引擎版本，供 Task Router 与磁盘及依赖锁定值对照。同一进程中各安装独立记录，重载时不丢弃旧执行器的子会话检测。不要在派发时用新读取的文件冒充已加载版本。
+
 ### 行为影响与兼容范围
 
 - 单独使用时不改变 Agent/workflow 的派发、通知、模型、权限和角色配置；新增本地模块导入及 checker 登记／查询，不增加模型工具、提示词、模型调用，也不自动启用 Task Router。

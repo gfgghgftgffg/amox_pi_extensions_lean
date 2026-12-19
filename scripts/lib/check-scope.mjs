@@ -3,8 +3,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { isDeepStrictEqual as equal } from "node:util";
 import { HEX40, readJson } from "./files.mjs";
-import { workspaceVersions } from "./package-selection.mjs";
+import { selectEntries, workspaceVersions } from "./package-selection.mjs";
 import { compareExactStableVersions } from "./semver.mjs";
+
+const routerId = "pi-task-router-lean", subagentsId = "pi-subagents-lean";
+const goalSubagentsPair = [subagentsId, "pi-goal-x-lean"];
+const routerIntegrationGroup = [routerId, ...goalSubagentsPair];
 
 function withoutVersion(value) { const copy = structuredClone(value); delete copy.version; return copy; }
 function dependencyClosure(lock, entry) {
@@ -73,10 +77,9 @@ export function scopeFromChanges({ entries, paths, before, after }) {
     else for (const entry of affected) ids.add(entry.id);
   }
   if (!ids.size) expand("no package-local scope can be established");
-  // Validation-only ABI pair, independent of npm dependencies/release selection.
-  const integrationPair = ["pi-subagents-lean", "pi-goal-x-lean"];
-  if (!full && integrationPair.some((id) => ids.has(id))) {
-    for (const id of integrationPair) ids.add(id);
+  // Preserve the Goal/Subagents ABI pair for all existing verification stages.
+  if (!full && goalSubagentsPair.some((id) => ids.has(id))) {
+    for (const id of goalSubagentsPair) ids.add(id);
     reasons.push("goal/subagents global v1 API and native result/notification ABI");
   }
   return { full, packageIds: entries.filter((entry) => full || ids.has(entry.id)).map((entry) => entry.id), reasons };
@@ -134,6 +137,25 @@ export function loadCheckScope(repoRoot, baseRef) {
   } catch { return fallback("comparison unavailable; full verification"); }
   validateReleaseChanges(repoRoot, baseRef);
   return scopeFromChanges({ entries: manifest.packages, paths, before, after });
+}
+
+// Router joins its peers for functional checks only, not contracts, production
+// selection, or releases. This also applies to direct check-selected invocations.
+export function functionalCheckCommands(entries, ids) {
+  const selected = selectEntries(entries, ids);
+  const joint = ids === undefined || selected.some((entry) => routerIntegrationGroup.includes(entry.id));
+  const workspaces = joint
+    ? selectEntries(entries, [...new Set([...selected.map((entry) => entry.id), ...routerIntegrationGroup])]) : selected;
+  const commands = ids === undefined ? [["npm", ["run", "check"]]]
+    : workspaces.map((entry) => entry.id === routerId ? ["npm", ["test", "--workspace", entry.path]]
+      : ["npm", ["run", "check", "--workspace", entry.path]]);
+  if (joint) {
+    const router = workspaces.find((entry) => entry.id === routerId);
+    const subagents = workspaces.find((entry) => entry.id === subagentsId);
+    // The root check already includes all workspace tests, but not this loopback.
+    commands.push(["npm", ["run", "test:pi-native", "--workspace", router.path, "--", posix.relative(router.path, subagents.path)]]);
+  }
+  return commands;
 }
 
 export function checkCommands(scope) {

@@ -1838,7 +1838,7 @@
     },
     "@gfgghgftgffg/pi-subagents-lean": {
       "package": "@gfgghgftgffg/pi-subagents-lean",
-      "version": "0.1.29",
+      "version": "0.1.30",
       "entry": "packages/pi-subagents-lean/index.ts",
       "registeredTools": [
         "subagent"

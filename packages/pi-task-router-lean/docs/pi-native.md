@@ -1,6 +1,8 @@
 # Pi 原生 Task Router
 
-要求 Pi 1.7.0 或更高版本、Node.js 22.19+，以及 `@gfgghgftgffg/pi-subagents-lean` `0.1.29`（引擎固定为 `@tintinweb/pi-subagents@0.27.0`）。仍支持引擎固定为 `0.26.3` 的 lean 版本。联网检索使用独立的 `pi-web-access-lean`，仅检索模板需要它。
+要求 Pi 1.7.0 或更高版本、Node.js 22.19+，以及 `@gfgghgftgffg/pi-subagents-lean` 的 v1 子会话接口。引擎 `@tintinweb/pi-subagents` 必须精确锁定到 `0.26.x`（从 `0.26.3` 起）或 `0.27.x` 的稳定版，且安装版本与声明一致。联网检索使用独立的 `pi-web-access-lean`，仅检索模板需要它。
+
+`run`、`workflow` 和路由续接会核对执行器来源、运行时和磁盘版本。旧版 Lean 没有加载时版本信息时，Router 使用启动时读取的版本。更新后执行 `/reload`；如仍不匹配，重启 Pi。`choices` 和 `help` 不触发派发检查。
 
 ## 安装并初始化
 
@@ -137,7 +139,7 @@ task_router({ op: "workflow", input: JSON.stringify({
 
 原生 `workflow(name, args)` 或 `workflow({ scriptPath }, args)` 可嵌套调用一层保存的脚本。子脚本可以直接调用 `routeAgent()`，候选须由外层启动声明，运行和自动标签计数也共用。需要路由步骤跟随子脚本自己的原生阶段分组时，在子脚本中用 `const route = routeAgent.withAgent(agent)`，再用 `route(...)` 派发。
 
-在同一次加载的会话和当前分支上，用 `task_router({ op: "workflow", input: JSON.stringify({ resumeFromRunId: "wf_…" }) })` 重放一次已结束的 Router workflow。省略的脚本来源、候选和 `args` 沿用原调用。文件来源会重新读取，也可显式指定修改后的来源。lean 复用开头连续且未变化的成功步骤，从第一个变化或失败的步骤开始重新执行。Router 会重新核验候选。角色职责、模板或选档变化会使对应步骤重新执行。重放和按 `label` 续聊是两个入口，lean 对包含子会话续聊的脚本保留其原生 journal 规则。`/reload` 或重启 Pi 后，请重新启动路由 workflow。引擎 0.27.0 支持通过 `subagent` 重放普通 workflow 的已保存 journal（如有参数，请重传原 `args`）。路由 workflow 的 ID 会写入会话，Router 据此拒绝通过 `subagent` 重放。
+在同一次加载的会话和当前分支上，用 `task_router({ op: "workflow", input: JSON.stringify({ resumeFromRunId: "wf_…" }) })` 重放一次已结束的 Router workflow。省略的脚本来源、候选和 `args` 沿用原调用。文件来源会重新读取，也可显式指定修改后的来源。lean 复用开头连续且未变化的成功步骤，从第一个变化或失败的步骤开始重新执行。Router 会重新核验候选。角色职责、模板或选档变化会使对应步骤重新执行。重放和按 `label` 续聊是两个入口，lean 对包含子会话续聊的脚本保留其原生 journal 规则。`/reload` 或重启 Pi 后，请重新启动路由 workflow。引擎 0.27.x 支持通过 `subagent` 重放普通 workflow 的已保存 journal（如有参数，请重传原 `args`）。路由 workflow 的 ID 会写入会话，Router 据此拒绝通过 `subagent` 重放。
 
 省略 `label` 时，Router 按每个候选在该 workflow 内的无标签调用顺序生成标签，例如 `audit:risky#1`、`audit:risky#2`。用各自的标签调用 `agentError(label)` 可查询并行子任务的失败原因。显式 `label` 原样交给 lean。需要按固定名称续聊时，指定唯一的显式标签供 `agent(prompt, { resume: label })` 使用。
 
@@ -154,6 +156,6 @@ npm test
 npm run test:pi-native -- /path/to/installed/pi-subagents-lean
 ```
 
-`npm test` 使用本地夹具验证配置、执行边界和既有宿主回归。真实入口验证脚本在临时 home 和 agent 目录注册本包及指定的 lean，通过 Pi 的 RPC、JSON 模式和回环 mock provider 执行。第二个可选参数为 Pi 可执行文件。它检查首轮声明、reload、模板冲突、真实子会话的工具和档位、直接续聊与失败通知，以及原生流水线中的候选、并行子任务、普通 lean workflow 和路由失败对依赖阶段的影响。0.27.0 探针验证 reload 后普通 workflow 可以从 journal 重放，并检查路由 workflow 的重放守卫。请求、workflow RPC 状态和通知保留在探针输出的临时目录中。
+`npm test` 使用本地夹具验证配置、执行边界和既有宿主回归。真实入口验证脚本在临时 home 和 agent 目录注册本包及指定的 lean，通过 Pi 的 RPC、JSON 模式和回环 mock provider 执行。第二个可选参数为 Pi 可执行文件。它检查首轮声明、reload、模板冲突、真实子会话的工具和档位、直接续聊与失败通知，以及原生流水线中的候选、并行子任务、普通 lean workflow 和路由失败对依赖阶段的影响。0.27.x 探针验证 reload 后普通 workflow 可以从 journal 重放，并检查路由 workflow 的重放守卫。请求、workflow RPC 状态和通知保留在探针输出的临时目录中。
 
 探针检查候选和模板 reload 后首轮工具声明仍相同。它实派新增模板，验证删去的工具无法直接或经 codemode 调用，再删除模板并检查旧候选已失效。首轮只包含高频字段和简短路由指引。候选详单、操作帮助和完整协作规则都按需加载。回环验证覆盖实际发出的模型 ID 和 reasoning effort。模型选档行为、费用和账号服务可达性需用实际账户单独验证。

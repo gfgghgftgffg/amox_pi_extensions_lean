@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "../scripts/lib/process.mjs";
 import { nextPatch } from "../scripts/lib/files.mjs";
-import { scopeFromChanges, loadCheckScope, validateReleaseChanges, checkCommands } from "../scripts/lib/check-scope.mjs";
+import { scopeFromChanges, loadCheckScope, validateReleaseChanges, checkCommands, functionalCheckCommands } from "../scripts/lib/check-scope.mjs";
 import { releaseFixture } from "./helpers/package-release-fixture.mjs";
 
 const web = "pi-web-access-lean", todo = "rpiv-todo-lean", sub = "pi-subagents-lean";
@@ -184,7 +184,48 @@ test("unselected published TypeScript additions are checked without protecting a
   } finally { f.cleanup(); }
 });
 
-const goalSubagentsPair = [sub, "pi-goal-x-lean"];
+const goalSubagentsPair = [sub, "pi-goal-x-lean"], router = "pi-task-router-lean";
+const routerGroup = [...goalSubagentsPair, router];
+const nativeLoopback = ["npm", ["run", "test:pi-native", "--workspace", `packages/${router}`, "--", `../${sub}`]];
+const jointChecks = [
+  ...goalSubagentsPair.map(id => ["npm", ["run", "check", "--workspace", `packages/${id}`]]),
+  ["npm", ["test", "--workspace", `packages/${router}`]],
+  nativeLoopback,
+];
+
+test("functional checks schedule the real Router loopback once for full and joint selections only", () => {
+  const f = releaseFixture();
+  try {
+    const entries = f.manifest.packages;
+    assert.deepEqual(functionalCheckCommands(entries), [["npm", ["run", "check"]], nativeLoopback]);
+    for (const ids of [...routerGroup.map(id => [id]), goalSubagentsPair, routerGroup]) {
+      assert.deepEqual(functionalCheckCommands(entries, ids), jointChecks, ids.join(","));
+    }
+    const webCheck = ["npm", ["run", "check", "--workspace", `packages/${web}`]];
+    assert.deepEqual(functionalCheckCommands(entries, [router, web, sub]), [webCheck, ...jointChecks]);
+    assert.deepEqual(functionalCheckCommands(entries, [web]), [webCheck]);
+    assert.throws(() => functionalCheckCommands(entries, [router, router]), /unique known package IDs/);
+    assert.throws(() => functionalCheckCommands(entries, [router, "unknown"]), /unique known package IDs/);
+    assert.throws(() => functionalCheckCommands(entries.filter(entry => entry.id !== sub), [router]), /known package IDs/);
+    assert.throws(() => functionalCheckCommands(entries.filter(entry => entry.id !== router)), /known package IDs/);
+  } finally { f.cleanup(); }
+});
+
+test("Router-only changes expand functional checks but not contract or production selection", () => {
+  const f = releaseFixture();
+  try {
+    const before = data(f), after = structuredClone(before), entries = after.manifest.packages;
+    const scope = scopeFromChanges({ entries, before, after, paths: [`packages/${router}/routing.toml`] });
+    assert.equal(scope.full, false);
+    assert.deepEqual(scope.packageIds, [router]);
+    assert.deepEqual(checkCommands(scope).slice(0, 3), [
+      ["node", ["scripts/check-selected.mjs", "--packages", router]],
+      ["npm", ["run", "contracts:check", "--", "--packages", router]],
+      ["npm", ["run", "verify:production", "--", "--packages", router]],
+    ]);
+    assert.deepEqual(functionalCheckCommands(entries, scope.packageIds), jointChecks);
+  } finally { f.cleanup(); }
+});
 
 test("goal/subagents ABI validation closes both directions for source, manifest, lock and contract changes", () => {
   const f = releaseFixture();
@@ -215,7 +256,7 @@ test("goal/subagents ABI validation closes both directions for source, manifest,
       const paths = change(after, entries.find(entry => entry.id === id));
       const scope = scopeFromChanges({ entries, before, after, paths });
       assert.equal(scope.full, false, `${id}: ${kind} stays package-local`);
-      assert.deepEqual(scope.packageIds, goalSubagentsPair, `${id}: ${kind} validates only the ABI pair`);
+      assert.deepEqual(scope.packageIds, goalSubagentsPair, `${id}: ${kind} retains the ABI pair for contracts and production`);
       assert.deepEqual(checkCommands(scope).slice(0, 3), [
         ["node", ["scripts/check-selected.mjs", "--packages", goalSubagentsPair.join(",")]],
         ["npm", ["run", "contracts:check", "--", "--packages", goalSubagentsPair.join(",")]],
@@ -229,7 +270,7 @@ test("goal/subagents ABI validation closes both directions for source, manifest,
   } finally { f.cleanup(); }
 });
 
-test("goal/subagents daily gate captures and checks the ABI pair without expanding the independent release", async t => {
+test("goal/subagents daily gate captures the ABI pair and schedules joint checks without expanding the independent release", async t => {
   const { mkdirSync, rmSync, writeFileSync } = await import("node:fs");
   const { stageVersions } = await import("../scripts/local-maintenance.mjs");
   const { createCheckGate, protectedBaseline, validateLocalChanges } = await import("../scripts/lib/local-checks.mjs");
@@ -317,7 +358,8 @@ test("goal/subagents daily gate captures and checks the ABI pair without expandi
       assert.deepEqual(calls, [
         ["npm", ["run", "contracts", "--", "--packages", goalSubagentsPair.join(",")]],
         checkCommands(loadCheckScope(f.root, base))[0],
-      ], "daily capture and functional checks both use the pair; failure stops later checks");
+      ], "daily capture and functional selection both start from the pair; failure stops later checks");
+      assert.deepEqual(functionalCheckCommands(staged.manifest.packages, calls[1][1][2].split(",")), jointChecks);
       const candidate = f.git(["rev-parse", "HEAD"]);
       calls.length = 0; incompatible = false;
       const passed = await gate.check(summary);

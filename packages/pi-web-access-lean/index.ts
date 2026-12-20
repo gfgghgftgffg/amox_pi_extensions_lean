@@ -266,9 +266,9 @@ export function createWebAccessFacade(
     const facadeTool: ToolDefinition<typeof FACADE_PARAMETERS, unknown, unknown> = {
       name: "web_access",
       label: "Web Access",
-      description: "Search the web, verify claims, fetch pages or local PDFs, and read stored results.",
+      description: "Search the web, gather evidence for claims, fetch content or local PDFs, and read stored results.",
       promptGuidelines: [
-        "web_access: use get with a responseId for get_search_content hints. For batch or advanced options pass a JSON object string. For fields or providers use help with the operation name.",
+        "web_access: use get with a responseId for get_search_content hints. Use JSON for batches; help takes an operation name for fields and providers.",
       ],
       parameters: FACADE_PARAMETERS,
       async execute(callId, params, signal, onUpdate, ctx) {
@@ -281,6 +281,9 @@ export function createWebAccessFacade(
           throw new Error(`web_access operation is not implemented: ${params.op}`);
         }
         const parsed = parseInput(params.input ?? "", route.inputName);
+        if (params.op === "get" && (typeof parsed.responseId !== "string" || !parsed.responseId.trim())) {
+          throw new Error("web_access get requires a responseId from search, check or fetch.");
+        }
         // Let upstream enforce model policy and answer from the PDF when requested.
         if (params.op === "fetch" && parsed.mode !== "answer" && typeof parsed.url === "string") {
           const localPdf = resolveLocalPDF(parsed.url);

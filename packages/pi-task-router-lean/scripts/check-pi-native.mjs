@@ -223,7 +223,7 @@ try {
   assert.match(system, /Use reasoning for difficult problems and consequential decisions/);
   assert.match(system, /Use verify when independent validation adds value/);
   assert.match(system, /Query choices by role/);
-  assert.match(system, /its workflow needs an explicit request/);
+  assert.match(declaration.function.description, /subagent directly/);
   assert.doesNotMatch(JSON.stringify(first), /task-routing\/SKILL\.md|CODER CONTRACT ORIGINAL|Default implementation with clear boundaries|## Brief and ownership/);
   const commands = await rpc('get_commands');
   assert(commands.commands.some(command => command.name === 'skill:task-routing'));

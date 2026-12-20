@@ -81,7 +81,7 @@ node scripts/install-extension.mjs rpiv-todo-lean
 <!-- amox-measurement:start -->
 | Package | Registered character proxy |
 | --- | ---: |
-| @gfgghgftgffg/rpiv-todo-lean | 277 |
+| @gfgghgftgffg/rpiv-todo-lean | 278 |
 | @juicesharp/rpiv-todo | 1281 |
 
 Fixed ceil(characters / 4), not provider billing tokens.

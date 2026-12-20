@@ -122,6 +122,17 @@ function simulatedHost({ dir, toolPath, runtime }, install = installRouter) {
   return { ctx, start, execute, handlers, pi };
 }
 
+test('routing leaves subagent guidance and workflow help untouched', t => {
+  const { pi, ctx, start, handlers } = simulatedHost(fixture(t));
+  pi.getActiveTools = () => ['subagent', 'task_router'];
+  start();
+  const toolGuidelines = Object.freeze({ subagent: ['Custom delegation guidance.'] });
+  handlers.get('before_agent_start')?.({ systemPromptOptions: { selectedTools: pi.getActiveTools(), toolGuidelines } }, ctx);
+  const help = { toolName: 'subagent', input: { op: 'help', input: 'workflow' }, content: [] };
+  assert.equal(handlers.get('tool_result')(help, ctx), undefined);
+  assert.deepEqual(help.content, []);
+});
+
 test('1,000 result lookups reuse branch guards and discard stale decisions on rewind', async t => {
   const { ctx, start, handlers } = simulatedHost(fixture(t));
   start();

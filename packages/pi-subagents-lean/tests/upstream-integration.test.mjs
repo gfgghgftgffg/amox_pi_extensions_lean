@@ -153,7 +153,7 @@ test("waiting guidance uses existing boolean fields without changing the facade 
 
   const guidance = facade.promptGuidelines.join("\n");
   assert.ok(guidance.includes(`op=result with input '{"wait":true}' (default: non-blocking)`));
-  assert.match(guidance, /Never poll or sleep/);
+  assert.match(guidance, /without polling or sleeping/);
 
   const help = await facade.execute("help-result-wait", { op: "help", input: "result" });
   const [, schemaText] = help.content[0].text.split("\n\nParameters:\n");

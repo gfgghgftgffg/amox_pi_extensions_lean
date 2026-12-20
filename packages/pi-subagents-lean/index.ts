@@ -183,9 +183,9 @@ export function createSubagentsFacade(
       description: "Run or inspect subagents and workflows.",
       parameters,
       promptGuidelines: [
-        "subagent: run requires prompt, description (3-5 words), and subagent_type; workflow requires an explicit workflow request.",
-        "subagent: Use JSON input for advanced options. Direct fields override input. result and steer need agent_id. steer also needs message. Use help if unclear.",
-        `subagent: Await completion notifications. Never poll or sleep. If blocked, use op=result with input '{"wait":true}' (default: non-blocking). Summarize results and verify code changes.`,
+        "subagent: Delegate a task with op=run, prompt, description and subagent_type. Use subagent op=workflow only on explicit user request.",
+        "subagent: Direct fields override input. result and steer need agent_id; steer also needs message. Use help for advanced options.",
+        `subagent: Await background notifications without polling or sleeping. If blocked, use op=result with input '{"wait":true}' (default: non-blocking). Summarize results and verify code changes.`,
       ],
       renderCall(args, theme, context) {
         const routed = renderParams(args);

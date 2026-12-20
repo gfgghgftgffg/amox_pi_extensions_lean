@@ -4,7 +4,7 @@
 [![Pi](https://img.shields.io/badge/Pi-%3E%3D1.1.0-4f46e5?style=flat-square)](https://npmjs.com/package/@earendil-works/pi-coding-agent)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
-**面向 [`pi-web-access`](https://github.com/nicobailon/pi-web-access) 的单工具轻量封装，减少约 88% 的常驻工具声明文本。**
+**面向 [`pi-web-access`](https://github.com/nicobailon/pi-web-access) 的单工具轻量封装，减少约 89% 的常驻工具声明文本。**
 
 [English](README.md)
 
@@ -93,7 +93,7 @@ node scripts/install-extension.mjs pi-web-access-lean
 <!-- amox-measurement:start -->
 | Package | Registered character proxy |
 | --- | ---: |
-| @gfgghgftgffg/pi-web-access-lean | 130 |
+| @gfgghgftgffg/pi-web-access-lean | 124 |
 | pi-web-access | 1106 |
 
 Fixed ceil(characters / 4), not provider billing tokens.

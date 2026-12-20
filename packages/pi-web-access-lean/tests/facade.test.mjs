@@ -403,6 +403,9 @@ test("real upstream execute paths answer without network access", async () => {
   const fetch = await run("fetch", "");
   assert.match(fetch.content[0].text, /No usable URL provided/);
 
+  for (const input of [undefined, " ", "{}", '{"responseId":42}']) {
+    await assert.rejects(run("get", input), /get requires a responseId/);
+  }
   const get = await run("get", "missing-response-id");
   assert.match(get.content[0].text, /No stored results/);
 });

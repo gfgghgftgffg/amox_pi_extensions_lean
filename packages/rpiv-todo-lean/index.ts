@@ -62,10 +62,10 @@ function withTodoPanelVisibility(pi: ExtensionAPI, ctx: ExtensionContext): Exten
 	});
 }
 
-const TOOL_DESCRIPTION = "Required action: create|update|list|get|delete|clear. create subject or tasks[]; update/get/delete id.";
+const TOOL_DESCRIPTION = "Create: subject or tasks[] (independent). Update/get/delete: id.";
 const PROMPT_SNIPPET = "";
 const PROMPT_GUIDELINES = [
-	"Multi-step; one in_progress; complete promptly. update changes/addBlockedBy/removeBlockedBy; list status/includeDeleted; clear all; create blockedBy.",
+	"Skip todo for simple tasks. Use it only for complex work to avoid omissions. One in_progress; complete promptly; clear when all done. Create: blockedBy. Update: addBlockedBy/removeBlockedBy.",
 ];
 
 function prepareTodoArguments(args: unknown): unknown {

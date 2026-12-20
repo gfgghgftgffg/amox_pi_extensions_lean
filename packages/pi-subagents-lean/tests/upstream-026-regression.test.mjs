@@ -37,7 +37,7 @@ test("workflow exposure changes on-demand help while retaining the single facade
     for (const mode of ["inline", "skill", "deferred"]) {
       const facade = loadFacade({ workflowToolExposure: mode });
       assert.equal(facade.exposure, undefined);
-      assert.match(facade.promptGuidelines.join("\n"), /workflow requires an explicit workflow request/);
+      assert.match(facade.promptGuidelines.join("\n"), /subagent op=workflow only on explicit user request/);
       const response = await facade.execute("help-workflow", { op: "help", input: "workflow" });
       const text = response.content[0].text;
       assert.match(text, /ONLY call this tool when the user has explicitly opted/);

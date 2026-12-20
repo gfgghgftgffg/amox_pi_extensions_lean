@@ -64,7 +64,11 @@ test("exposes the native flat schema without verbose field descriptions", () => 
   const { pi, tool } = loadTool();
 
   assert.equal(tool.name, "todo");
-  assert.equal(tool.description, "Required action: create|update|list|get|delete|clear. create subject or tasks[]; update/get/delete id.");
+  assert.match(tool.description, /subject or tasks\[\].*independent/);
+  assert.match(tool.description, /Update\/get\/delete: id/);
+  assert.match(tool.promptGuidelines[0], /Skip todo for simple tasks/);
+  assert.match(tool.promptGuidelines[0], /only for complex work/);
+  assert.match(tool.promptGuidelines[0], /clear when all done/);
   assert.equal(tool.promptSnippet, "");
   assert.equal(tool.promptGuidelines.length, 1);
   assert.deepEqual(findDescriptions(tool.parameters), []);

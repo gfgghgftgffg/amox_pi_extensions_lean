@@ -103,7 +103,7 @@ Upstream 0.27.0 stores new persistent child sessions in a subdirectory named for
 <!-- amox-measurement:start -->
 | Package | Registered character proxy |
 | --- | ---: |
-| @gfgghgftgffg/pi-subagents-lean | 273 |
+| @gfgghgftgffg/pi-subagents-lean | 271 |
 | @tintinweb/pi-subagents | 8822 |
 
 Fixed ceil(characters / 4), not provider billing tokens.

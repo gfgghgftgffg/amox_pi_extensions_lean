@@ -4,7 +4,7 @@
 [![Pi](https://img.shields.io/badge/Pi-%3E%3D1.1.0-4f46e5?style=flat-square)](https://npmjs.com/package/@earendil-works/pi-coding-agent)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
-**A single-tool, low-context facade for [`pi-web-access`](https://github.com/nicobailon/pi-web-access) — cutting registered tool text by ~88%.**
+**A single-tool, low-context facade for [`pi-web-access`](https://github.com/nicobailon/pi-web-access) — cutting registered tool text by ~89%.**
 
 [简体中文](README.zh-CN.md)
 
@@ -93,7 +93,7 @@ Pass an explicit `op` alongside `input` (a search query, claim, URL, local PDF p
 <!-- amox-measurement:start -->
 | Package | Registered character proxy |
 | --- | ---: |
-| @gfgghgftgffg/pi-web-access-lean | 130 |
+| @gfgghgftgffg/pi-web-access-lean | 124 |
 | pi-web-access | 1106 |
 
 Fixed ceil(characters / 4), not provider billing tokens.

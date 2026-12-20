@@ -1838,7 +1838,7 @@
     },
     "@gfgghgftgffg/pi-subagents-lean": {
       "package": "@gfgghgftgffg/pi-subagents-lean",
-      "version": "0.1.30",
+      "version": "0.1.31",
       "entry": "packages/pi-subagents-lean/index.ts",
       "registeredTools": [
         "subagent"
@@ -1847,9 +1847,9 @@
         "subagent"
       ],
       "totals": {
-        "registeredProxyTokens": 273,
-        "activeProxyTokens": 273,
-        "modelVisibleProxyTokens": 273
+        "registeredProxyTokens": 271,
+        "activeProxyTokens": 271,
+        "modelVisibleProxyTokens": 271
       },
       "tools": [
         {
@@ -1860,9 +1860,9 @@
           "description": "Run or inspect subagents and workflows.",
           "promptSnippet": "",
           "promptGuidelines": [
-            "subagent: run requires prompt, description (3-5 words), and subagent_type; workflow requires an explicit workflow request.",
-            "subagent: Use JSON input for advanced options. Direct fields override input. result and steer need agent_id. steer also needs message. Use help if unclear.",
-            "subagent: Await completion notifications. Never poll or sleep. If blocked, use op=result with input '{\"wait\":true}' (default: non-blocking). Summarize results and verify code changes."
+            "subagent: Delegate a task with op=run, prompt, description and subagent_type. Use subagent op=workflow only on explicit user request.",
+            "subagent: Direct fields override input. result and steer need agent_id; steer also needs message. Use help for advanced options.",
+            "subagent: Await background notifications without polling or sleeping. If blocked, use op=result with input '{\"wait\":true}' (default: non-blocking). Summarize results and verify code changes."
           ],
           "parameters": {
             "type": "object",
@@ -1912,17 +1912,17 @@
             "description": 39,
             "schema": 592,
             "snippet": 0,
-            "guidelines": 460,
-            "total": 1091
+            "guidelines": 451,
+            "total": 1082
           },
-          "proxyTokens": 273
+          "proxyTokens": 271
         }
       ],
       "upstreamPackage": "@tintinweb/pi-subagents"
     },
     "@gfgghgftgffg/pi-web-access-lean": {
       "package": "@gfgghgftgffg/pi-web-access-lean",
-      "version": "0.1.22",
+      "version": "0.1.23",
       "entry": "packages/pi-web-access-lean/index.ts",
       "registeredTools": [
         "web_access"
@@ -1931,9 +1931,9 @@
         "web_access"
       ],
       "totals": {
-        "registeredProxyTokens": 130,
-        "activeProxyTokens": 130,
-        "modelVisibleProxyTokens": 130
+        "registeredProxyTokens": 124,
+        "activeProxyTokens": 124,
+        "modelVisibleProxyTokens": 124
       },
       "tools": [
         {
@@ -1941,10 +1941,10 @@
           "active": true,
           "visible": true,
           "source": "cli",
-          "description": "Search the web, verify claims, fetch pages or local PDFs, and read stored results.",
+          "description": "Search the web, gather evidence for claims, fetch content or local PDFs, and read stored results.",
           "promptSnippet": "",
           "promptGuidelines": [
-            "web_access: use get with a responseId for get_search_content hints. For batch or advanced options pass a JSON object string. For fields or providers use help with the operation name."
+            "web_access: use get with a responseId for get_search_content hints. Use JSON for batches; help takes an operation name for fields and providers."
           ],
           "parameters": {
             "type": "object",
@@ -1969,20 +1969,20 @@
             }
           },
           "chars": {
-            "description": 82,
+            "description": 97,
             "schema": 254,
             "snippet": 0,
-            "guidelines": 182,
-            "total": 518
+            "guidelines": 144,
+            "total": 495
           },
-          "proxyTokens": 130
+          "proxyTokens": 124
         }
       ],
       "upstreamPackage": "pi-web-access"
     },
     "@gfgghgftgffg/rpiv-todo-lean": {
       "package": "@gfgghgftgffg/rpiv-todo-lean",
-      "version": "0.1.19",
+      "version": "0.1.20",
       "entry": "packages/rpiv-todo-lean/index.ts",
       "registeredTools": [
         "todo"
@@ -1991,9 +1991,9 @@
         "todo"
       ],
       "totals": {
-        "registeredProxyTokens": 277,
-        "activeProxyTokens": 277,
-        "modelVisibleProxyTokens": 277
+        "registeredProxyTokens": 278,
+        "activeProxyTokens": 278,
+        "modelVisibleProxyTokens": 278
       },
       "tools": [
         {
@@ -2001,10 +2001,10 @@
           "active": true,
           "visible": true,
           "source": "cli",
-          "description": "Required action: create|update|list|get|delete|clear. create subject or tasks[]; update/get/delete id.",
+          "description": "Create: subject or tasks[] (independent). Update/get/delete: id.",
           "promptSnippet": "",
           "promptGuidelines": [
-            "Multi-step; one in_progress; complete promptly. update changes/addBlockedBy/removeBlockedBy; list status/includeDeleted; clear all; create blockedBy."
+            "Skip todo for simple tasks. Use it only for complex work to avoid omissions. One in_progress; complete promptly; clear when all done. Create: blockedBy. Update: addBlockedBy/removeBlockedBy."
           ],
           "parameters": {
             "type": "object",
@@ -2104,13 +2104,13 @@
             }
           },
           "chars": {
-            "description": 102,
+            "description": 64,
             "schema": 857,
             "snippet": 0,
-            "guidelines": 149,
-            "total": 1108
+            "guidelines": 190,
+            "total": 1111
           },
-          "proxyTokens": 277
+          "proxyTokens": 278
         }
       ],
       "upstreamPackage": "@juicesharp/rpiv-todo"

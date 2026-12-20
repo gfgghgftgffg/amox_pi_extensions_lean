@@ -34,7 +34,7 @@ const result = (text, details = {}, isError = false) => ({ content: [{ type: 'te
 export const definition = {
   name: TOOL,
   label: 'Task Router',
-  description: "Discover routed roles, run routed subagents or workflows, or read help.",
+  description: "Choose a role and model for a subagent or workflow. Use subagent directly when no routing is needed.",
   parameters: {
     type: 'object',
     properties: {
@@ -555,14 +555,6 @@ export function installRouter(pi, host) {
   pi.on('resources_discover', () => child ? undefined : { skillPaths: [SKILL] });
   pi.on('before_agent_start', ({ systemPromptOptions }) => {
     if (child || !systemPromptOptions.selectedTools?.includes(TOOL)) return;
-    const guidelines = systemPromptOptions.toolGuidelines;
-    const lean = guidelines?.[EXECUTOR];
-    if (lean) {
-      guidelines[EXECUTOR] = lean.map(rule => rule.replace(
-        'workflow requires an explicit workflow request.',
-        'its workflow needs an explicit request.',
-      ));
-    }
     if (runtimeSettings?.workflowsEnabled === false) {
       (systemPromptOptions.promptGuidelines ??= []).push('Workflow is disabled here. Coordinate bounded phases with direct runs and report the limit if the user explicitly needs a workflow.');
     }
@@ -620,13 +612,6 @@ export function installRouter(pi, host) {
 
   pi.on('tool_result', (event, ctx) => {
     if (event.toolName !== EXECUTOR || event.isError) return;
-    if (event.input.op === 'help' && typeof event.input.input === 'string'
-        && event.input.input.trim() === 'workflow' && pi.getActiveTools().includes(TOOL)) {
-      const text = 'For task_router workflow, declare every candidate ID in candidates. '
-        + 'Use routeAgent(candidateId, task, opts), for example routeAgent("verify:default", "Check the diff", { label: "check" }). '
-        + 'Pass schema in opts for a validated object. The help below describes the ordinary workflow operation and its native script primitives.';
-      return { content: [{ type: 'text', text }, ...event.content] };
-    }
     const args = leanArgs(event.input);
     const id = args.op === 'result' ? args.agent_id : args.op === 'run' ? args.resume : undefined;
     if (!id) return;

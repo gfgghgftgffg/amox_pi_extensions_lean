@@ -11,6 +11,7 @@ import { cycleThresholds, requestRows, ReviewCandidates, WorkingSet, workingLimi
 
 const TIDY = "Review the entire Freehand transcript. Keep all history if it remains useful, or use the available tools to edit obsolete material. Briefly report any changes.";
 const MIN_SHORTCUT_TOKENS = 128;
+const MIN_REFERENCE_TOKENS = 1024;
 
 function guidance(protocol: string, mode: HostPolicy["mode"], structured: boolean): string {
   return [
@@ -36,18 +37,26 @@ interface TargetReview {
   input: Message[];
   targets: Map<string, Message>;
   compactRevisions?: Map<string, string>;
+  referenceable?: ReadonlySet<string>;
   statusOwners: Map<Message, Message>;
 }
 
 // Compact indexes omit long revision hashes. Resolve only IDs from this exact
 // request; the memory engine still checks revisions, scope and provider redactions.
-function expandReview(line: string, revisions?: Map<string, string>) {
+function expandReview(line: string, { compactRevisions: revisions, referenceable }: TargetReview) {
   if (!revisions || line.includes("\n")) return line;
   let draft: unknown;
   try { draft = JSON.parse(line); } catch { return line; }
   if (!isRecord(draft) || !Array.isArray(draft.edits)) return line;
   for (const edit of draft.edits) {
-    if (isRecord(edit) && typeof edit.id === "string" && !("rev" in edit)) edit.rev = revisions.get(edit.id);
+    if (!isRecord(edit) || typeof edit.id !== "string") continue;
+    if (!("rev" in edit)) edit.rev = revisions.get(edit.id);
+    // The proposal supplies every retained fact. Attach only the branch entry ID,
+    // never original text or a path that may disappear on a branch switch.
+    if (edit.op === "reference" && referenceable?.has(edit.id) && typeof edit.text === "string" && edit.text.trim()) {
+      edit.op = "summary";
+      edit.text += `\n[Freehand source: transcript entry ${edit.id}, see original if still available]`;
+    }
   }
   return JSON.stringify(draft);
 }
@@ -64,7 +73,7 @@ function inputTokens(messages: readonly Message[]): number {
   return messages.reduce((sum, message) => sum + estimateTokens(message), 0);
 }
 
-function editableRows(rows: readonly MemoryRow[], matches: ReadonlyMap<ContextWithSystemEvent["messages"][number], string>, input: Message[], showSizes: boolean) {
+function editableRows(rows: readonly MemoryRow[], matches: ReadonlyMap<ContextWithSystemEvent["messages"][number], string>, input: Message[], showSizes: boolean, allowReferences: boolean) {
   const visible = new Map(rows.filter(row => row.state === "visible" && row.role !== "user").map(row => [row.id, row]));
   const manifest = [];
   const targets = new Map<string, Message>();
@@ -74,8 +83,15 @@ function editableRows(rows: readonly MemoryRow[], matches: ReadonlyMap<ContextWi
     if (!row) continue;
     targets.set(row.id, message);
     // Later hooks can redact the message without rewriting the index. Never copy content here.
-    manifest.push({ id: row.id, rev: row.rev, role: row.role, toolGroup: row.toolGroup,
-      tokens: showSizes ? estimateTokens(message) : undefined });
+    const tokens = showSizes ? estimateTokens(message) : undefined;
+    // textPath is present only for an unedited result. Do not label a later
+    // replacement as the original, or insert arbitrary imported IDs into prose.
+    // The exported original only carries text, so never offer a citation
+    // as a substitute for evidence in images or a mixed result.
+    const ref = allowReferences && message.role === "toolResult" && row.original && row.textPath &&
+      (tokens ?? 0) >= MIN_REFERENCE_TOKENS && /^[a-zA-Z0-9_-]{1,96}$/.test(row.id) &&
+      message.content.every(block => block.type === "text");
+    manifest.push({ id: row.id, rev: row.rev, role: row.role, toolGroup: row.toolGroup, tokens, ref: ref || undefined });
   }
   return { targets, manifest };
 }
@@ -464,7 +480,8 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
     const input = convertToLlm(messages);
     const rawMatches = new Map(matches);
     const buildReview = (kind: TargetReview["kind"], goal: number, level = 0, preview = false) => {
-      const { targets, manifest } = editableRows(rows, rawMatches, input, kind === "working" || kind === "cycle");
+      const { targets, manifest } = editableRows(rows, rawMatches, input,
+        kind === "working" || kind === "cycle", kind === "cycle" && canRead && !structured);
       const reason = kind === "overflow" ? "Overflow recovery. The excerpts are temporary. Reduce the full history. Do not repeat rejected edits or invent unseen details."
         : kind === "cycle" ? `Required review at 75% of the context window (estimated usage: ${load}). Reduce below 30% before resuming. KEEP stops the task if no safe reduction is possible.`
         : kind === "working" ? `Working set above ${limit} tokens (estimated usage: ${load}). This is a soft budget; KEEP resumes the task.`
@@ -472,6 +489,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       // Bind revisions locally for every automatic cycle. Copying many hashes
       // costs output tokens and a single typo invalidates the entire proposal.
       const compactRevisions = kind === "cycle" ? new Map(manifest.map(row => [row.id, row.rev])) : undefined;
+      const referenceable = new Set(manifest.filter(row => row.ref).map(row => row.id));
       const index = compactRevisions ? manifest.map(({ rev, ...row }) => row) : manifest;
       const instructions = (compact: boolean) => [
         "<freehand-target-review>",
@@ -486,6 +504,8 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
         compactRevisions
           ? 'Format: {"type":"proposal","id":"fresh-id","scope":"SCOPE","edits":[{"id":"ENTRY_ID","op":"summary","text":"retained facts"}]}. For drop omit text.'
           : 'Format: {"type":"proposal","id":"fresh-id","scope":"SCOPE","edits":[{"id":"ENTRY_ID","rev":"REV","op":"summary","text":"retained facts"}]}. For drop omit text.',
+        !compact && referenceable.size > 0
+          ? 'For dense results marked ref:true, op:"reference" adds the source entry ID to your text. Keep active facts, exact evidence and lookup keys rather than duplicating whole tables. If needed later, check that ID in the current transcript and read only the relevant parts of its original if available.' : undefined,
         `Scope: ${scope}`,
         `Editable entries: ${JSON.stringify(compact ? manifest.map(row => (row.role === "assistant" ? "A:" : "T:") + row.id) : index)}`,
         "</freehand-target-review>",
@@ -494,9 +514,14 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       let body = withStatus;
       if (kind === "cycle" && window) {
         const suffixSize = () => estimateTokens({ role: "user", content: reviewInstructions, timestamp: 0 });
-        // A long list of short turns can cost more than the history itself.
-        // Shorten the index first, then page large text only if still necessary.
         const before = inputTokens(input);
+        // Optional citations must not displace sizes or tool groups. Fall back
+        // to the ordinary full index before compacting it or paging source text.
+        if (referenceable.size && Math.max(load, before) + suffixSize() >= window) {
+          referenceable.clear();
+          for (const row of index) delete row.ref;
+          reviewInstructions = instructions(false);
+        }
         if (Math.max(load, before) + suffixSize() >= window) {
           reviewInstructions = instructions(true);
           if (canRead && before + suffixSize() >= window) {
@@ -511,7 +536,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
         }
       }
       if (level) body = working.project(tail, preview ? new Map(rawMatches) : matches, rows, view.path, level, preview);
-      if (!preview) targetReview = { kind, epoch: sessionEpoch, target: goal, input, targets, statusOwners, compactRevisions };
+      if (!preview) targetReview = { kind, epoch: sessionEpoch, target: goal, input, targets, statusOwners, compactRevisions, referenceable };
       // A one-request suffix keeps the warm system/history prefix and puts the
       // instruction after the tool result. Never persist it or count it toward resumption.
       if (kind === "working" || kind === "cycle") return [system, ...body, {
@@ -661,7 +686,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
       if (estimate >= before) throw new InvalidReviewResponse(`No effective reduction. The next input is estimated at ${estimate} tokens.`);
     };
     try {
-      const proposal = line && line !== "KEEP" ? adapters.memory.collect(snapshot, { line: expandReview(line, review.compactRevisions), editableIds: new Set(review.targets.keys()) }) : undefined;
+      const proposal = line && line !== "KEEP" ? adapters.memory.collect(snapshot, { line: expandReview(line, review), editableIds: new Set(review.targets.keys()) }) : undefined;
       if (proposal?.needsReview && !await adapters.review?.(proposal, snapshot)) {
         return stop("The proposal was not approved. Resolve any pending proposal through /freehand review before retrying.");
       }

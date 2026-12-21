@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
@@ -1124,6 +1124,177 @@ for (const [action, notice] of [["KEEP", /No effective reduction/], ["partial", 
   }, { contextWindow: 7000, autoCompact: false });
 }
 
+for (const invalid of [false, true]) withSession("a source reference retains only authored facts and a branch lookup ID: empty=" + invalid, async ({ session, requests, script, notices }) => {
+  let id;
+  script((req, n) => {
+    if (n === 1) return bigToolRound();
+    if (n !== 2) return { text: "Done" };
+    const prompt = targetPrompt(req);
+    const rows = JSON.parse(prompt.match(/^Editable entries: (.+)$/m)[1]);
+    assert.match(prompt, /ref:true.*op:"reference"/);
+    assert.deepEqual(rows.filter(r => r.ref).map(r => r.role), ["toolResult"]);
+    id = rows.find(r => r.ref).id;
+    return { text: targetedProposal(req, "reference", invalid ? "  " : "selected facts") };
+  });
+  await session.prompt("Consult the records");
+  const result = session.messages.find(m => m.toolCallId === "research").content[0].text;
+  if (invalid) {
+    assert.equal(requests.length, 2);
+    assert.ok(result.length > 20000);
+  } else {
+    assert.equal(requests.length, 3, notices.join("\n"));
+    assert.equal(result, `selected facts\n[Freehand source: transcript entry ${id}, see original if still available]`);
+    const path = transcriptPath(requests[2]);
+    const row = readFileSync(path, "utf8").trim().split("\n").map(JSON.parse).find(r => r.type === "entry" && r.id === id);
+    assert.ok(!row.textPath);
+    assert.ok(readFileSync(join(dirname(path), row.original), "utf8").includes("obsolete log output"));
+  }
+}, { contextWindow: 8000, autoCompact: false });
+
+withSession("a second cycle can cite a new source without relabeling a previous summary", async ({ session, requests, script, notices }) => {
+  const ids = [];
+  script((req, n) => {
+    if (n === 1 || n === 4) return { calls: [bash("source-" + n,
+      "yes 'routine diagnostic output' | head -850; echo version-" + n)] };
+    if (n !== 2 && n !== 5) return { text: "Done", usagePercent: 20 };
+    const prompt = targetPrompt(req);
+    const rows = JSON.parse(prompt.match(/^Editable entries: (.+)$/m)[1]);
+    const sources = rows.filter(row => row.role === "toolResult");
+    assert.equal(sources.length, ids.length + 1);
+    assert.deepEqual(sources.filter(row => row.ref), [sources.at(-1)]);
+    const id = sources.at(-1).id;
+    ids.push(id);
+    return { text: JSON.stringify({ type: "proposal", id: "cite-" + n, scope: prompt.match(/^Scope: (.+)$/m)[1],
+      edits: [{ id, op: "reference", text: "release " + (n - 1) }] }) };
+  });
+  await session.prompt("Review this release");
+  await session.prompt("Compare a later release");
+  assert.equal(requests.length, 6, notices.join("\n"));
+  assert.equal(new Set(ids).size, 2);
+  const path = transcriptPath(requests[5]);
+  const rows = readFileSync(path, "utf8").trim().split("\n").map(JSON.parse);
+  for (const [i, n] of [1, 4].entries()) {
+    const result = requests[5].messages.find(m => m.toolCallId === "source-" + n).content[0].text;
+    assert.equal(result, `release ${n}\n[Freehand source: transcript entry ${ids[i]}, see original if still available]`);
+    const row = rows.find(r => r.id === ids[i]);
+    const original = JSON.parse(readFileSync(join(dirname(path), row.original), "utf8"));
+    assert.equal(original.id, ids[i]);
+    assert.ok(original.message.content[0].text.trimEnd().endsWith("version-" + n));
+  }
+}, { contextWindow: 8000, autoCompact: false });
+
+withSession("after two reviews and a restart, a tool can resolve the first citation without rereading a reused filename", async ({ session, requests, script, notices, isolated, resume }) => {
+  const path = join(isolated.cwd, "revision.txt");
+  const values = ["7.0210", "7.0120"];
+  script((req, n) => {
+    if (n === 1 || n === 4) return { calls: [bash("inspect-" + n, "cat revision.txt")] };
+    if (n === 2 || n === 5) {
+      const prompt = targetPrompt(req);
+      const sources = JSON.parse(prompt.match(/^Editable entries: (.+)$/m)[1]).filter(r => r.ref);
+      assert.equal(sources.length, 1);
+      return { text: JSON.stringify({ type: "proposal", id: "ref-" + n, scope: prompt.match(/^Scope: (.+)$/m)[1],
+        edits: [{ id: sources[0].id, op: "reference", text: "Measurement for the west station" }] }) };
+    }
+    if (n === 7) {
+      const reports = req.messages.filter(m => m.role === "toolResult");
+      assert.equal(reports.length, 2);
+      for (const value of values) assert.ok(!JSON.stringify(req.messages).includes(value));
+      const id = reports[0].content[0].text.match(/transcript entry ([\w-]+),/)[1];
+      // The tool sees only the current transcript path and the retained citation.
+      const lookup = [
+        'const fs = require("node:fs"), path = require("node:path");',
+        'const [file, id] = process.argv.slice(1);',
+        'const rows = fs.readFileSync(file, "utf8").trim().split("\\n").map(JSON.parse);',
+        'const row = rows.find(r => r.type === "entry" && r.id === id);',
+        'const source = JSON.parse(fs.readFileSync(path.resolve(path.dirname(file), row.original), "utf8"));',
+        'if (source.id !== id) process.exit(1);',
+        'console.log(source.message.content[0].text.split("\\n").find(line => line.startsWith("west=")));',
+      ].join(" ");
+      return { calls: [bash("lookup", `node -e '${lookup}' '${transcriptPath(req)}' '${id}'`)] };
+    }
+    return { text: "Done", usagePercent: 20 };
+  });
+  for (const [i, value] of values.entries()) {
+    writeFileSync(path, "routine diagnostic output\n".repeat(850) + "west=" + value + "\n");
+    await session.prompt("Inspect the current station report");
+    renameSync(path, join(isolated.agentDir, "withdrawn-" + i));
+  }
+  assert.equal(requests.length, 6, notices.join("\n"));
+  assert.ok(!existsSync(path));
+  const resumed = await resume();
+  await resumed.prompt("What was the exact west reading in the first report?");
+  assert.equal(requests.length, 8, notices.join("\n"));
+  const result = requests[7].messages.find(m => m.toolCallId === "lookup");
+  assert.equal(result.content[0].text.trim(), "west=" + values[0]);
+  assert.doesNotMatch(JSON.stringify(requests[7].messages), /routine diagnostic output/);
+}, { persistent: true, contextWindow: 8000, autoCompact: false });
+
+for (const kind of ["structured", "mixed content"]) {
+  withSession("a file reference is unavailable for " + kind, async ({ session, pi, script, requests, notices }) => {
+    if (kind === "structured") pi.setActiveTools(["bash", "freehand_edit"]);
+    else pi.on("tool_result", event => ({ content: [...event.content, {
+      type: "image", mimeType: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR2kAAAAASUVORK5CYII=",
+    }] }));
+    script((req, n) => n === 1 ? { ...bigToolRound(), usagePercent: 40 } : n === 2
+      ? { text: targetedProposal(req, "reference", "not a supported citation") } : { text: "Done" });
+    await session.prompt("Check the evidence");
+    assert.equal(requests.length, 2, notices.join("\n"));
+    const prompt = targetPrompt(requests[1]);
+    assert.match(prompt, /Required review at 75%/);
+    assert.doesNotMatch(prompt, /op:"reference"|"ref":true/);
+    assert.match(notices.join("\n"), /Each edit needs/);
+    const result = session.messages.find(m => m.toolCallId === "research");
+    assert.ok(result.content[0].text.length > 20000);
+    if (kind === "mixed content") assert.equal(result.content[1].type, "image");
+  }, { contextWindow: 12000, autoCompact: false });
+}
+
+for (const problem of ["stale", "unmarked", "extra field", "declined"]) {
+  withSession("a reference cannot bypass ordinary review checks: " + problem, async ({ session, requests, script, notices, review }) => {
+    let asked = false;
+    review(() => { asked = true; });
+    script((req, n) => {
+      if (n === 1) return { calls: [...bigToolRound().calls, bash("short", "printf small")] };
+      if (n !== 2) return { text: "Done" };
+      const proposal = JSON.parse(targetedProposal(req, "reference", "chosen evidence"));
+      const edit = proposal.edits[0];
+      if (problem === "stale") edit.rev = "stale";
+      if (problem === "extra field") edit.path = "not-a-source";
+      if (problem === "unmarked") {
+        const rows = JSON.parse(targetPrompt(req).match(/^Editable entries: (.+)$/m)[1]);
+        proposal.edits.push({ ...edit, id: rows.find(r => r.role === "toolResult" && !r.ref).id });
+      }
+      return { text: JSON.stringify(proposal) };
+    });
+    await session.prompt("Check both results");
+    assert.equal(requests.length, 2, notices.join("\n"));
+    assert.equal(asked, problem === "declined");
+    assert.match(notices.join("\n"), problem === "declined" ? /not approved/ : problem === "stale" ? /Stale revision/ : /Each edit needs/);
+    assert.ok(session.messages.find(m => m.toolCallId === "research").content[0].text.length > 20000);
+    assert.equal(session.messages.find(m => m.toolCallId === "short").content[0].text, "small");
+  }, { contextWindow: 8000, autoCompact: false, mode: "tui", config: { defaultMode: "ask" } });
+}
+
+withSession("revoking a result after building the review invalidates its source reference", async ({ session, pi, requests, script, notices }) => {
+  pi.on("before_provider_request", ({ payload }) => ({ ...payload, messages: payload.messages.map(message =>
+    message.toolCallId === "research" ? { ...message, content: [{ type: "text", text: "[redacted]" }] } : message) }));
+  script((req, n) => n === 1 ? { calls: [bash("research", "yes 'private sample' | head -320"),
+    bash("public", "yes 'routine diagnostic output' | head -800")] }
+    : n === 2 ? { text: targetedProposal(req, "reference", "untrusted") } : { text: "Done" });
+  await session.prompt("Review the data");
+  assert.equal(requests.length, 2, notices.join("\n"));
+  const rows = JSON.parse(targetPrompt(requests[1]).match(/^Editable entries: (.+)$/m)[1]);
+  assert.equal(rows.filter(r => r.ref).length, 2);
+  const sent = requests[1].messages.find(m => m.toolCallId === "research");
+  assert.deepEqual(sent.content, [{ type: "text", text: "[redacted]" }]);
+  assert.match(notices.join("\n"), /only shorten or drop the editable entries/);
+  const path = transcriptPath(requests[1]);
+  const row = readFileSync(path, "utf8").trim().split("\n").map(JSON.parse).find(r => r.role === "toolResult");
+  assert.equal(row.state, "protected");
+  assert.ok(!row.original && !row.textPath && !row.preview);
+  assert.ok(session.messages.find(m => m.toolCallId === "research").content[0].text.startsWith("private sample\n"));
+}, { contextWindow: 9000, autoCompact: false, faux: true, freehandLast: true });
+
 withSession("cycle revision binding never repairs an explicitly stale revision", async ({ session, requests, script, notices }) => {
   script((req, n) => {
     if (n === 1) return bigToolRound();
@@ -1136,6 +1307,25 @@ withSession("cycle revision binding never repairs an explicitly stale revision",
   assert.match(notices.join("\n"), /Stale revision/);
   assert.ok(session.messages.some(m => m.toolCallId === "research" && m.content[0].text.length > 20000));
 }, { contextWindow: 7000, autoCompact: false });
+
+withSession("omit optional citations before discarding tool groups or size estimates", async ({ session, requests, script, notices }) => {
+  // The measured context plus this result leaves room for the ordinary index only.
+  script((req, n) => {
+    if (n === 1) return { ...bigToolRound(), usagePercent: 71.7, output: 0 };
+    if (n !== 2) return { text: "Done" };
+    return { text: targetedProposal(req, "summary", "kept the evidence") };
+  });
+  await session.prompt("Check this output");
+  const prompt = targetPrompt(requests[1]);
+  assert.match(prompt, /Required review at 75%/);
+  assert.doesNotMatch(prompt, /Compact index|op:"reference"|"ref":true/);
+  const rows = JSON.parse(prompt.match(/^Editable entries: (.+)$/m)[1]);
+  const tool = rows.find(row => row.role === "toolResult");
+  assert.ok(tool.tokens > 5000);
+  assert.equal(tool.toolGroup, rows.find(row => row.role === "assistant").id);
+  assert.equal(requests.length, 3, notices.join("\n"));
+  assert.equal(requests[2].messages.find(m => m.toolCallId === "research").content[0].text, "kept the evidence");
+}, { contextWindow: 20000, autoCompact: false });
 
 withSession("required review uses a compact revision-bound index before sending an oversized request", async ({ session, requests, script, notices }) => {
   script((req, n) => {
@@ -1150,6 +1340,7 @@ withSession("required review uses a compact revision-bound index before sending 
   });
   await session.prompt("Process all results");
   assert.match(targetPrompt(requests[1]), /Compact index/);
+  assert.doesNotMatch(targetPrompt(requests[1]), /op:"reference"/);
   assert.ok(requestSize(requests[1]) < 7200);
   assert.equal(requests.length, 3, notices.join("\n"));
   assert.equal(requests[2].messages.find(m => m.toolCallId === "research").content[0].text, "Retained sample");

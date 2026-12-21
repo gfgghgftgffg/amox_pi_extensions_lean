@@ -75,6 +75,8 @@ By default the larger of Pi's usage and the local input estimate determines the 
 | 60% | Recommend one batch in the normal request, aiming below 30% if feasible. |
 | 75% | Require a dedicated proposal. Before resuming, check that estimated full input, including the system prompt and tools, is strictly below 30% of the window. |
 
+A reminder after a tool result is active only at the end of the request. It can stay in the cached history beside that result without asking for another review.
+
 **A cycle can restart at any stage** when a normal task response from the same model confirms usage below 30% and the local input estimate is also below 30%. Going 40% → 35% → 40% does not repeat the reminder; 40% → 20% → 40% does. Exactly 30%, missing usage and review replies do not reset it. A jump from 35% to 65% gives only the 60% reminder. There is no additional turn cooldown.
 
 The model can keep useful material, drop obsolete entries, summarize or cite readable originals. There is no requirement to export everything. In a required review, `KEEP`, no progress or missing the target stops the current task with an explanation instead of looping or automatically discarding evidence. Large fixed prompts alone do not justify an extra call: eligible material must total at least 4,096 tokens or 5% of the required threshold, whichever is smaller.

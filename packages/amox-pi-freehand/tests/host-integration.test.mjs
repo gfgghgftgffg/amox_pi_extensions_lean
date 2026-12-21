@@ -406,6 +406,19 @@ withSession("model cadence under context pressure reports the meter without shor
   assert.doesNotMatch(messages, /Use bash:|future requests|without rereading the transcript|Skip the edit|Trim obsolete history/);
 });
 
+withSession("a delivered tool reminder stays in the cached prefix, not the active tail", async ({ session, requests, script }) => {
+  script((_req, n) => n <= 3 ? { calls: [bash("tool-" + n, "printf result")], usagePercent: n === 1 ? 45 : 65 } : { text: "Done" });
+  await session.prompt("Keep going");
+  assert.equal(requests.length, 4);
+  for (const [index, level] of [[1, 40], [2, 60]]) {
+    const prefix = requests[index].messages;
+    assert.match(prefix.at(-1).content, new RegExp("reached " + level + "%.*only when last"));
+    assert.deepEqual(requests[index + 1].messages.slice(0, prefix.length), prefix);
+  }
+  assert.doesNotMatch(requests[3].messages.at(-1).content, /Freehand review/);
+  assert.equal(JSON.stringify(requests[3].messages).match(/Freehand review:/g)?.length, 2);
+}, { contextWindow: 100_000 });
+
 withSession("deselecting the structured tool retires its frozen shortcut", async ({ session, pi, requests, script }) => {
   pi.setActiveTools(["bash", "freehand_edit"]);
   script((_request, n) => n === 1 ? { calls: [bash("latest-log", bulkyLog)] } : { text: "Done" });
@@ -1075,6 +1088,7 @@ withSession("75% forces one batch below 30%, resumes the task, then rearms on a 
   await session.prompt("Keep investigating");
   assert.equal(requests.length, 3, notices.join("\n"));
   assert.match(targetPrompt(requests[1]), /Required review at 75%.*strictly below 2100 estimated tokens/);
+  assert.match(targetPrompt(requests[1]), /large tool results in place.*complete exceptional records verbatim.*all identifiers and values/);
   assert.doesNotMatch(JSON.stringify(requests[1].messages), /reached (40|60)%/);
   assert.equal(requests[2].messages.find(m => m.toolCallId === "research").content[0].text, "Retained evidence");
   assert.doesNotMatch(JSON.stringify(requests[2].messages), /freehand-target-review/);

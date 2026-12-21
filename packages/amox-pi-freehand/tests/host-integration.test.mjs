@@ -459,6 +459,7 @@ withSession("each reminder fires once despite oscillation; only a measured drop 
   });
   assert.deepEqual(reminders, [0, 40, 0, 0, 60, 0, 0, 0, 0, 0, 0, 40, 0, 60, 0, 0]);
   assert.match(requests[5].messages.at(-1).content, /batch review is recommended.*below 30%/);
+  assert.match(requests[5].messages.at(-1).content, /partial edits.*cached suffix.*extra rounds.*dedicated review can handle this at 75%/);
   assert.doesNotMatch(JSON.stringify(requests), /freehand-target-review/);
 }, { contextWindow: 100_000 });
 
@@ -1089,6 +1090,8 @@ withSession("75% forces one batch below 30%, resumes the task, then rearms on a 
   assert.equal(requests.length, 3, notices.join("\n"));
   assert.match(targetPrompt(requests[1]), /Required review at 75%.*strictly below 2100 estimated tokens/);
   assert.match(targetPrompt(requests[1]), /large tool results in place.*complete exceptional records verbatim.*all identifiers and values/);
+  assert.doesNotMatch(targetPrompt(requests[1]), /"rev":/);
+  assert.match(targetPrompt(requests[1]), /"tokens":\d+/);
   assert.doesNotMatch(JSON.stringify(requests[1].messages), /reached (40|60)%/);
   assert.equal(requests[2].messages.find(m => m.toolCallId === "research").content[0].text, "Retained evidence");
   assert.doesNotMatch(JSON.stringify(requests[2].messages), /freehand-target-review/);
@@ -1120,6 +1123,19 @@ for (const [action, notice] of [["KEEP", /No effective reduction/], ["partial", 
     }
   }, { contextWindow: 7000, autoCompact: false });
 }
+
+withSession("cycle revision binding never repairs an explicitly stale revision", async ({ session, requests, script, notices }) => {
+  script((req, n) => {
+    if (n === 1) return bigToolRound();
+    const proposal = JSON.parse(targetedProposal(req, "summary", "not accepted"));
+    proposal.edits[0].rev = "stale";
+    return { text: JSON.stringify(proposal) };
+  });
+  await session.prompt("Review the data");
+  assert.equal(requests.length, 2);
+  assert.match(notices.join("\n"), /Stale revision/);
+  assert.ok(session.messages.some(m => m.toolCallId === "research" && m.content[0].text.length > 20000));
+}, { contextWindow: 7000, autoCompact: false });
 
 withSession("required review uses a compact revision-bound index before sending an oversized request", async ({ session, requests, script, notices }) => {
   script((req, n) => {

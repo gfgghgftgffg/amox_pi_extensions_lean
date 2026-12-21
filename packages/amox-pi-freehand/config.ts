@@ -9,7 +9,10 @@ const FREEHAND_CADENCES = ["model", "perToolTurn", "threshold", "either"] as con
 type FreehandCadence = typeof FREEHAND_CADENCES[number];
 
 export const MIN_WORKING_SET_TOKENS = 4_096;
-export const DEFAULT_WORKING_SET_TOKENS = 64_000;
+export const DEFAULT_WORKING_SET_PERCENT = 75;
+export const RESET_WORKING_SET_PERCENT = 30;
+export const FIXED_WORKING_SET_CAP_PERCENT = 70;
+export const UNKNOWN_WINDOW_WORKING_SET_TOKENS = 64_000;
 
 export interface FreehandRule {
   match: string;

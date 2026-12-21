@@ -13,7 +13,7 @@ const historyRejections = [
   // OpenAI Chat Completions and Responses.
   /messages with role ['"]tool['"] must be a response to a preceding message with ['"]tool_calls['"]/i,
   /an assistant message with ['"]tool_calls['"] must be followed by tool messages/i,
-  /no tool (?:output found for function call|call found for function call output)\b/i,
+  /no tool (?:output found for (?:function|tool) call|call found for function call output)\b/i,
   // Anthropic Messages.
   /unexpected tool_use_id found in tool_result blocks/i,
   /tool_use ids were found without tool_result blocks immediately after/i,

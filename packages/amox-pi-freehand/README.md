@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-Freehand gives the model doing your task control over its working context. After each tool round, the model sees context usage and elapsed time. It can continue working, shorten an earlier tool result, drop obsolete messages, or restore an original entry. Freehand is **on by default**. The model decides when an edit is worth making. Inspired by [Microsoft FreeHand](https://github.com/microsoft/FreeHand).
+Freehand gives the model doing your task control over its working context. After each tool round, the model sees context usage and elapsed time. It can continue working, shorten an earlier tool result, drop obsolete messages, or restore an original entry. Freehand is **on by default**. Correct, timely task completion comes before cost or compression. When there is room, the model is instructed to continue without spending extra turns on cleanup. Inspired by [Microsoft FreeHand](https://github.com/microsoft/FreeHand).
 
 For example, after a test run the model can replace hundreds of passing assertions with the one failure and its reproduction command. Later requests carry the shorter summary. Changing an early entry can reduce prompt-cache reuse on the next request, so keeping the log can also make sense. If the model later needs the stack trace, it can restore the full result. Pi keeps the original entries, including images, and records edits on the current branch.
 
@@ -49,13 +49,39 @@ Use `/freehand ask`, `/freehand on`, or `/freehand off` to change mode temporari
 /freehand-tidy Keep the reproduction command and the first failing assertion. Shorten the passing test output.
 ```
 
+## Offline replay and break-even
+
+Run `/freehand replay` in Pi to see the last five edit windows on this branch and an estimated net saving for the branch. Replay makes no model calls, writes no session entries and does not change editing policy. If your relay reports zero prices, amounts are unknown. For this calculation only, supply USD per million tokens for uncached input, cache reads, cache writes and output on the current model, e.g. `/freehand replay 0.15,0.003,0.15,0.60`.
+
+From a repository checkout with development dependencies installed, pass one or more Pi session files or directories:
+
+```sh
+node scripts/freehand-replay.mjs /path/to/session.jsonl
+node scripts/freehand-replay.mjs --model sub2api-mixed/deepseek-flash --rates 0.15,0.003,0.15,0.60 /path/to/sessions
+```
+
+The CLI walks directories recursively and follows the last appended entry's parent chain in each file. For one file, select another branch with `--leaf ENTRY_ID`. JSON includes model identifiers, ordinals and statistics, not conversation text. Prices apply only to the exact model specified. Example prices are not a bill.
+
+`usage` totals completed replies. `edits` estimates the effect of verified Freehand edits on later requests. Batches before the same request share one rewrite. Restoring an original offsets earlier savings. Attribution stops at compaction, a model switch or a foreign overwrite of a tracked target. The estimate assumes a warm prefix and reprices the previously reusable suffix after the first change. Net savings subtract the write premium over reads, not the cost of extra calls to produce proposals. Cache expiry, prefix alignment and provider tokenization can change the bill. Zero edits does not mean zero overhead.
+
 ## Working set and paging
 
-`workingSetTokens` sets a soft budget, defaulting to 64,000 tokens and capped at 70% of the model window. Set it in the `/freehand` defaults menu or per model in `rules` (minimum 4,096).
+By default the larger of Pi's usage and the local input estimate determines the current stage.
 
-When estimated input crosses the budget and there is editable history, Freehand asks the model for a separate review aiming for 80% of the budget. The model sees the full visible history and can summarize, drop obsolete entries or reply `KEEP` to resume unchanged. The review rearms once input returns within budget. A simultaneous `targetTokens` review takes precedence and enforces its strict goal.
+| Window usage | Default behavior |
+| --- | --- |
+| 30% | Locally count eligible assistant text and tool results by entry revision. No model request or history change. |
+| 40% | Add one optional reminder to the normal request. Tidy in a batch at a natural break or keep working. |
+| 60% | Recommend one batch in the normal request, aiming below 30% if feasible. |
+| 75% | Require a dedicated proposal. Before resuming, check that estimated full input, including the system prompt and tools, is strictly below 30% of the window. |
 
-Only overflow recovery uses temporary excerpts. Large plain-text tool results and assistant replies show their head, tail and file path, then just a path if necessary. Reviews accept text proposals only and block tool calls. Freehand measures progress against the full edited history, not the temporary view. During normal work, read available originals from the index in slices with `read` (`offset`, `limit`) or the shell. Estimates may differ from provider token counts.
+**A cycle can restart at any stage** when a normal task response from the same model confirms usage below 30% and the local input estimate is also below 30%. Going 40% → 35% → 40% does not repeat the reminder; 40% → 20% → 40% does. Exactly 30%, missing usage and review replies do not reset it. A jump from 35% to 65% gives only the 60% reminder. There is no additional turn cooldown.
+
+The model can keep useful material, drop obsolete entries, summarize or cite readable originals. There is no requirement to export everything. In a required review, `KEEP`, no progress or missing the target stops the current task with an explanation instead of looping or automatically discarding evidence. Large fixed prompts alone do not justify an extra call: eligible material must total at least 4,096 tokens or 5% of the required threshold, whichever is smaller.
+
+Manual tidies do not nest automatic reviews. Set a fixed soft budget with `workingSetTokens` in the `/freehand` defaults or per-model `rules` (minimum 4,096, capped at 70% of the window). Fixed budgets use local estimates and rearm once back within budget. Clear the value to restore cycles. Unknown windows without a configured budget fall back to 64,000 tokens. Soft reviews aim for 80% of the budget and accept `KEEP` to resume unchanged. Check the effective value with `/freehand status`.
+
+If a required review risks overflowing, Freehand shortens its index, binding entry revisions locally to that request. If necessary and readable, it tries the same temporary excerpts as overflow recovery. Large plain-text tool results and assistant replies show their head, tail and file path, then just a path if necessary. Dedicated reviews accept text proposals only and block tool calls. Freehand measures progress against the full edited history, not the temporary view. During normal work, read available originals from the index in slices with `read` (`offset`, `limit`) or the shell. Estimates may differ from provider token counts.
 
 Extension tool results are treated like built-in tool results. Custom messages are protected controls by default. Only mark plain-text data, never instructions, with `details: { freehand: "data" }` to opt into paging.
 
@@ -63,7 +89,7 @@ User messages cannot be rewritten. The latest user request is protected; droppin
 
 ## Optional reminders
 
-With both switches off (the default), the model manages context on its own. Freehand gives it a hint when usage crosses 50% of the window and asks it to review history at 70%. Even then, the model can keep everything it still needs.
+Both switches default to off. Enabling either replaces the 40% and 60% reminders. Explicit reminders take precedence when due on the same request as an automatic review.
 
 | Switch | When the model receives a reminder |
 | --- | --- |
@@ -87,10 +113,10 @@ By default Freehand owns threshold, overflow and manual `/compact` handling. It 
 
 Each run allows one automatic retry after rollback, two emergency paging levels and two completed recovery reviews. A restored request can still enter overflow recovery. Freehand retries an overflow only when the estimated request shrinks including review instructions and the entry index. If the model replies `KEEP`, progress stalls or recovery runs out, inspect the index, submit a local reduction, run `/freehand-recover` and retry.
 
-To delegate compaction and disable soft-budget reviews and emergency paging, set `"manageCompaction": false` in `freehand.json` or turn off `Manage Pi compaction` in `/freehand` defaults. The model can still edit history, and `/freehand-tidy` still requests a review.
+To delegate compaction and disable automatic cycles, soft-budget reviews and emergency paging, set `"manageCompaction": false` in `freehand.json` or turn off `Manage Pi compaction` in `/freehand` defaults. The model can still edit history, and `/freehand-tidy` still requests a review.
 
 During an active Autoresearch loop, Freehand yields both context editing and compaction. Pausing the loop restores the current Freehand configuration.
 
-Read the branch index in `transcript.jsonl` and append one proposal line to `proposals.jsonl` beside it. Legacy appends to the index are still accepted. Malformed proposals receive a rejection without blocking refresh. A range summary beginning with a complete tool group keeps calls and results paired and puts the summary in the first result. To inspect metadata by role and submit edits against specific revisions, start Pi with `pi --tools bash,freehand_edit`.
+Read the branch index in `transcript.jsonl` and append one proposal line to `proposals.jsonl` beside it. Legacy appends to the index are still accepted. Malformed proposals receive a rejection without blocking refresh. To shorten a log, select the tool result. An assistant call with no text cannot be rewritten on its own. A range summary beginning with a complete tool group keeps calls and results paired and puts the summary in the first result. To inspect metadata by role and submit edits against specific revisions, start Pi with `pi --tools bash,freehand_edit`.
 
 For package checks, see [MAINTENANCE.md](MAINTENANCE.md).

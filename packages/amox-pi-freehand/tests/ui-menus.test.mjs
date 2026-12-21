@@ -19,7 +19,7 @@ function fixture(t) {
   const choices = [], edits = [], dialogs = [], statuses = [], notices = [];
   const ctx = {
     mode: "tui", hasUI: true,
-    getContextUsage: () => ({ tokens: 23, contextWindow: 100 }),
+    getContextUsage: () => ({ tokens: 23, contextWindow: 500_000 }),
     sessionManager: { getSessionFile: () => "/path/session.jsonl" },
     ui: {
       select: async (title, options) => {
@@ -46,6 +46,18 @@ function fixture(t) {
   };
   return { ctx, host, choices, edits, dialogs, statuses, notices, reviews: () => reviews, modelChoice, ui: createFreehandUI(host) };
 }
+
+test("replay reports the current branch without a model call or configuration change", async t => {
+  const f = fixture(t);
+  f.ctx.sessionManager.getBranch = () => [];
+  f.ctx.model = { provider: "vendor", id: "model" };
+  await f.ui.command("replay 0.15,0.003,0.15,0.60", f.ctx);
+  assert.match(f.notices.at(-1)[0], /No Freehand edits/);
+  await f.ui.command("replay 0.15,,0.15,0.60", f.ctx);
+  assert.match(f.notices.at(-1)[0], /Expected a provider/);
+  assert.equal(f.dialogs.length, 0);
+  assert.equal(f.host.getState().effective.mode, "off");
+});
 
 test("native fallback exposes model controls, editable lists, review and details", async (t) => {
   const f = fixture(t);
@@ -76,7 +88,7 @@ test("native fallback exposes model controls, editable lists, review and details
   await f.ui.command("", f.ctx);
   assert.equal(f.reviews(), 1);
   await f.ui.command("status", f.ctx);
-  for (const detail of ["Working set: 64,000 tokens (default)", "Context: 23 / 100 tokens", "35 ms", "/path/memory", "/path/freehand.json", "/path/session.jsonl"]) {
+  for (const detail of ["Working set: 375,000 tokens (auto: 75% of window)", "Context: 23 / 500,000 tokens", "35 ms", "/path/memory", "/path/freehand.json", "/path/session.jsonl"]) {
     assert.ok(f.notices.at(-1)[0].includes(detail), `Missing detail: ${detail}`);
   }
   f.choices.push("Defaults and pill visibility", "Manage Pi compaction · on");
@@ -157,7 +169,7 @@ test("working set saves, validates, displays and clears to the default through t
     f.edits.push(value);
     await f.ui.command("", f.ctx);
   }
-  await set("Working set · 64,000 tokens (default)", "4096");
+  await set("Working set · auto (75% of window)", "4096");
   assert.equal(f.host.getState().config.workingSetTokens, 4_096);
   await f.ui.command("status", f.ctx);
   assert.match(f.notices.at(-1)[0], /Working set: 4,096 tokens/);
@@ -170,7 +182,16 @@ test("working set saves, validates, displays and clears to the default through t
   await set("Working set · 4,096 tokens", "");
   assert.equal(f.host.getState().config.workingSetTokens, undefined);
   await f.ui.command("status", f.ctx);
-  assert.match(f.notices.at(-1)[0], /Working set: 64,000 tokens \(default\)/);
+  assert.match(f.notices.at(-1)[0], /Working set: 375,000 tokens \(auto: 75% of window\)/);
+  assert.match(f.notices.at(-1)[0], /prepare 30% · optional 40% · recommend 60% · require 75% · reset <30%/);
+  f.ctx.getContextUsage = () => undefined;
+  await f.ui.command("status", f.ctx);
+  assert.doesNotMatch(f.notices.at(-1)[0], /Review cycle/);
+  assert.match(f.notices.at(-1)[0], /64,000 tokens \(unknown window fallback\)/);
+  f.ctx.model = { contextWindow: 100_000 };
+  await set("Working set · auto (75% of window)", "99000");
+  await f.ui.command("status", f.ctx);
+  assert.match(f.notices.at(-1)[0], /Working set: 70,000 tokens \(capped from 99,000\)/);
 });
 
 test("threshold and per-tool-run toggles are independent and reveal only relevant numbers", async (t) => {

@@ -12,6 +12,40 @@ const {
   matchesFreehandModel, parseFreehandConfig, resolveFreehandConfig, saveFreehandConfig,
 } = await jiti.import("../config.ts");
 
+const { workingLimit, cycleThresholds, ReviewCandidates } = await jiti.import("../working-set.ts");
+
+test("cycle thresholds round up so the reset is strictly below 30%", () => {
+  assert.deepEqual(cycleThresholds(100_000), { prepare: 30_000, optional: 40_000, recommended: 60_000, required: 75_000 });
+  assert.deepEqual(cycleThresholds(100_001), { prepare: 30_001, optional: 40_001, recommended: 60_001, required: 75_001 });
+  for (const size of [undefined, 0, -1, NaN, Infinity]) assert.equal(cycleThresholds(size), undefined);
+});
+
+test("preparation counts only matched editable text and invalidates revised or hidden entries", () => {
+  const candidates = new ReviewCandidates();
+  const result = { role: "toolResult", content: [{ type: "text", text: "a".repeat(8192) }] };
+  const matches = new Map([[result, "a"], [{ role: "user", content: "a".repeat(9000) }, "b"]]);
+  const rows = [{ id: "a", rev: "first", state: "visible" }, { id: "b", rev: "user", state: "visible" }];
+  const size = candidates.prepare(rows, matches);
+  assert.ok(size > 1000 && size < 3000);
+  assert.equal(candidates.prepare(rows, matches), size);
+  rows[0].rev = "edited";
+  result.content[0].text = "small";
+  assert.ok(candidates.prepare(rows, matches) < 20);
+  rows[0].state = "dropped";
+  assert.equal(candidates.prepare(rows, matches), 0);
+});
+
+test("auto scales with the model window; explicit budgets stay capped and unknown windows fall back", () => {
+  assert.equal(workingLimit(undefined, 500_000), 375_000);
+  assert.equal(workingLimit(undefined, 1_048_576), 786_432);
+  assert.equal(workingLimit(64_000, 500_000), 64_000);
+  assert.equal(workingLimit(64_000, 32_000), 22_400);
+  for (const window of [undefined, 0, -1, NaN, Infinity]) {
+    assert.equal(workingLimit(undefined, window), 64_000);
+    assert.equal(workingLimit(80_000, window), 80_000);
+  }
+});
+
 const model = (id) => ({ provider: "provider", id });
 const switches = ({ threshold, perToolRun }) => ({ threshold, perToolRun });
 const config = parseFreehandConfig({

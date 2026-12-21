@@ -136,6 +136,7 @@ test("ignores transient, authentication, generic client and overflow errors with
   for (const error of [
     "503 Service unavailable", "fetch failed: connection reset", "429 Too many requests",
     "400 Bad Request", "400 Invalid request: unknown model", "401 Incorrect API key provided",
+    "401 No tool output found for tool call call_1", "No tool output found for tool configuration",
     "400 {\"type\":\"authentication_error\",\"message\":\"unauthorized\"}",
     "400 context_length_exceeded", "Anthropic API error (413): Request exceeds the maximum size",
     `HTTP 403: ${rejection}`, `400 Prompt is too long. ${rejection}`, `429 Rate limit exceeded. ${rejection}`,

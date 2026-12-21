@@ -253,11 +253,15 @@ export function makeDrafts(
       } else if ("text" in edit) {
         const text = { type: "text" as const, text: edit.text };
         if (from.role === "assistant") {
-          // Keep opaque reasoning and call blocks in their original order.
-          const blocks = from.content.filter((block) => block.type !== "text");
-          const index = from.content.findIndex((block) => block.type === "text");
-          replacement = { content: [...blocks.slice(0, index < 0 ? blocks.length : index), text,
-            ...blocks.slice(index < 0 ? blocks.length : index)] };
+          // Responses serializes text as a separate item. Never insert it between calls and outputs.
+          const firstCall = from.content.findIndex(block => block.type === "toolCall");
+          const firstText = from.content.findIndex(block => block.type === "text");
+          if (firstCall >= 0 && firstText < 0) {
+            throw new Error(`Tool call entry ${edit.id} has no text to shorten. Select the tool result or the complete tool group`);
+          }
+          const blocks = from.content.filter(block => block.type !== "text");
+          const index = firstText < 0 ? blocks.length : firstCall < 0 ? firstText : Math.min(firstCall, firstText);
+          replacement = { content: [...blocks.slice(0, index), text, ...blocks.slice(index)] };
         } else {
           replacement = { content: [text] };
         }

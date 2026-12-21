@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { rmSync } from "node:fs";
 import { estimateTokens, type ContextWithSystemEvent } from "@earendil-works/pi-coding-agent";
 import type { HostSnapshot } from "./host-adapter.ts";
-import { DEFAULT_WORKING_SET_TOKENS } from "./config.ts";
+import { DEFAULT_WORKING_SET_PERCENT, FIXED_WORKING_SET_CAP_PERCENT, RESET_WORKING_SET_PERCENT, UNKNOWN_WINDOW_WORKING_SET_TOKENS } from "./config.ts";
 import { markerEdits } from "./rollback.ts";
 import { atomicWrite, privateDirectory } from "./memory-store.ts";
 import { digest, isRecord, type MemoryRow } from "./memory-model.ts";
@@ -44,7 +44,46 @@ export function requestRows(snapshot: HostSnapshot, input: readonly Message[]) {
 }
 
 export function workingLimit(configured: number | undefined, window: number | undefined) {
-  return Math.min(configured ?? DEFAULT_WORKING_SET_TOKENS, window ? Math.floor(window * 0.7) : Infinity);
+  if (!window || window < 0 || !Number.isFinite(window)) return configured ?? UNKNOWN_WINDOW_WORKING_SET_TOKENS;
+  if (configured === undefined) return Math.ceil(window * DEFAULT_WORKING_SET_PERCENT / 100);
+  return Math.min(configured, Math.floor(window * FIXED_WORKING_SET_CAP_PERCENT / 100));
+}
+
+// Token counts are integral: ceil gives the first count at or above each boundary.
+export function cycleThresholds(window: number | undefined) {
+  if (!window || window < 0 || !Number.isFinite(window)) return undefined;
+  return {
+    prepare: Math.ceil(window * RESET_WORKING_SET_PERCENT / 100),
+    optional: Math.ceil(window * 40 / 100),
+    recommended: Math.ceil(window * 60 / 100),
+    required: workingLimit(undefined, window),
+  };
+}
+
+// Keep only sizes for the current projection, not copies of historical content.
+// A revision changes whenever Pi replaces the underlying immutable entry.
+export class ReviewCandidates {
+  private sizes = new Map<string, number>();
+
+  clear() {
+    this.sizes.clear();
+  }
+
+  prepare(rows: readonly MemoryRow[], matches: ReadonlyMap<Message, string>) {
+    const visible = new Map(rows.filter(row => row.state === "visible").map(row => [row.id, row.rev]));
+    const sizes = new Map<string, number>();
+    let tokens = 0;
+    for (const [message, id] of matches) {
+      const rev = visible.get(id);
+      if (!rev || (message.role !== "toolResult" && message.role !== "assistant")) continue;
+      const size = this.sizes.get(rev) ?? estimateTokens(message.role === "toolResult" ? message :
+        { ...message, content: message.content.filter(block => block.type === "text") });
+      sizes.set(rev, size);
+      tokens += size;
+    }
+    this.sizes = sizes;
+    return tokens;
+  }
 }
 
 // Temporary emergency views never replace the input used to measure native edits.

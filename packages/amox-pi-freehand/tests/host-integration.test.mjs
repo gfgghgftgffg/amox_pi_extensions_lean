@@ -84,7 +84,7 @@ function withSession(title, fn, options = {}) {
         const input = result.usagePercent !== undefined ? Math.ceil(model.contextWindow * result.usagePercent / 100)
           : options.halfFull ? Math.ceil(model.contextWindow / 2) : 200;
         const message = {
-          role: "assistant", api: model.api, provider: model.provider, model: model.id,
+          role: "assistant", api: model.api, provider: model.provider, model: result.physicalModel ?? model.id,
           content: result.calls ?? (result.text ? [{ type: "text", text: result.text }] : []),
           stopReason: result.stopReason ?? (result.error ? "error" : result.calls ? "toolUse" : "stop"),
           errorMessage: result.error, timestamp: Date.now(), usage: {
@@ -217,7 +217,7 @@ withSession("Freehand extends the stock Pi prompt with its editing protocol", as
   assert.match(prompt, /<rules>[\s\S]*?Extension rule marker/);
   assert.match(prompt, /<docs>\nPi documentation/);
   assert.equal(prompt.split("Extension rule marker").length - 1, 1);
-  for (const text of ["Local project guide marker", "Skill catalog marker", "Extension section marker", "You decide when to edit your context", "context usage and elapsed time", '"replaces":[4,6]']) {
+  for (const text of ["Local project guide marker", "Skill catalog marker", "Extension section marker", "Prioritize correct, prompt task completion", "Do not inspect the transcript or edit history unless the user or a Freehand review explicitly asks", "Prefer one batch over repeated edits", "context usage and elapsed time", 'copy "view" from line 1', '"replaces"', 'toolResult row number twice']) {
     assert.ok(prompt.includes(text), text);
   }
   const tools = ai.getCurrentTools(messages).map(tool => tool.name);
@@ -402,8 +402,8 @@ withSession("model cadence under context pressure reports the meter without shor
   assert.equal(requests.length, 2);
   const messages = JSON.stringify(requests[1].messages);
   assert.match(messages, /\[meter\] turn 1 · ctx=\d+\/\d+ tokens/);
-  assert.match(requests[1].messages.at(-1).content, /reached 50%/);
-  assert.doesNotMatch(messages, /Use bash:|future requests|without rereading the transcript|Skip the edit/);
+  assert.match(requests[1].messages.at(-1).content, /reached 40%.*Optional review.*continue the task/);
+  assert.doesNotMatch(messages, /Use bash:|future requests|without rereading the transcript|Skip the edit|Trim obsolete history/);
 });
 
 withSession("deselecting the structured tool retires its frozen shortcut", async ({ session, pi, requests, script }) => {
@@ -431,54 +431,59 @@ withSession("model cadence meters each tool round without splitting parallel res
   assert.deepEqual(second.slice(0, first.length), first);
   assert.match(second.at(-1).content, /\[meter\] turn 2 · ctx=\d+\/\d+ tokens · elapsed=\d+s/);
   assert.equal(JSON.stringify(second).match(/\[meter\]/g)?.length, 2);
-  assert.doesNotMatch(JSON.stringify(second), /Use bash:|reached (50|70)%/);
+  assert.doesNotMatch(JSON.stringify(second), /Use bash:|reached (40|60)%/);
 });
 
-withSession("model pressure reminders follow upward crossings, including short output and user messages", async ({ session, requests, script }) => {
-  const levels = [50, 70, 75, 40, 72];
-  script((_request, n) => n === 1
-    ? { calls: [bash("tiny", "printf ok")], usagePercent: levels[0] }
-    : { text: "Done", usagePercent: levels[n - 1] });
-  await session.prompt("Run the command");
-  assert.match(requests[1].messages.at(-1).content, /reached 50%/);
-  assert.doesNotMatch(requests[1].messages.at(-1).content, /Use bash:/);
-  await session.prompt("Continue after the command");
-  assert.match(requests[2].messages.at(-1).content, /reached 70%.*review/i);
-  assert.doesNotMatch(JSON.stringify(requests[2].messages), /reached 50%/);
-  await session.prompt("Continue at high usage");
-  assert.doesNotMatch(JSON.stringify(requests[3].messages), /reached (50|70)%/);
-  await session.prompt("Continue after usage falls");
-  assert.doesNotMatch(JSON.stringify(requests[4].messages), /reached (50|70)%/);
-  await session.prompt("Continue after the jump");
-  const note = requests[5].messages.at(-1).content;
-  assert.match(note, /reached 70%.*review/i);
-  const messages = JSON.stringify(requests[5].messages);
-  assert.doesNotMatch(messages, /reached 50%/);
-  assert.equal(messages.match(/reached 70%/g).length, 1);
+withSession("each reminder fires once despite oscillation; only a measured drop below 30% rearms both", async ({ session, requests, script }) => {
+  const levels = [30, 40, 35, 40, 60, 45, 60, 30, 40, 60, 29, 40, 20, 65, 45, 60];
+  script((_request, n) => ({ text: "Done", usagePercent: levels[n - 1], output: 0 }));
+  for (let i = 0; i <= levels.length; i++) await session.prompt("Task " + i);
+  assert.equal(requests.length, levels.length + 1);
+  const reminders = requests.slice(1).map(req => {
+    const matches = [...JSON.stringify(req.messages).matchAll(/reached (40|60)%/g)];
+    assert.ok(matches.length <= 1);
+    return Number(matches[0]?.[1] ?? 0);
+  });
+  assert.deepEqual(reminders, [0, 40, 0, 0, 60, 0, 0, 0, 0, 0, 0, 40, 0, 60, 0, 0]);
+  assert.match(requests[5].messages.at(-1).content, /batch review is recommended.*below 30%/);
+  assert.doesNotMatch(JSON.stringify(requests), /freehand-target-review/);
+}, { contextWindow: 100_000 });
+
+withSession("missing usage cannot rearm an already delivered reminder", async ({ session, requests, script }) => {
+  script((_req, n) => ({ text: "Done", usagePercent: [40, 0, 40, 40][n - 1], output: 0 }));
+  for (let i = 0; i < 4; i++) await session.prompt("Task " + i);
+  assert.equal(JSON.stringify(requests).match(/reached 40%/g)?.length, 1);
 });
 
-withSession("a retried 429 keeps the 50 and 70 pressure reminders until a response succeeds", async ({ session, requests, script }) => {
-  script((_request, n) => n === 1 ? { text: retained, usagePercent: 50 }
+for (const stopReason of ["stop", "length"]) withSession("virtual model usage below 30%: " + stopReason, async ({ session, requests, script }) => {
+  script((_req, n) => ({ text: "Done", usagePercent: n === 2 ? 29 : 41,
+    stopReason: n === 2 ? stopReason : "stop", physicalModel: "backend-model" }));
+  for (let i = 0; i < 4; i++) await session.prompt("Task " + i);
+  assert.equal(JSON.stringify(requests).match(/reached 40%/g)?.length, stopReason === "stop" ? 2 : 1);
+}, { autoCompact: false });
+
+withSession("a retried 429 keeps the 40 and 60 pressure reminders until a response succeeds", async ({ session, requests, script }) => {
+  script((_request, n) => n === 1 ? { text: retained, usagePercent: 40 }
     : n === 2 || n === 5 ? { error: "429 Too Many Requests" }
-      : n === 4 ? { text: "Higher usage", usagePercent: 70 }
-        : { text: "Done", usagePercent: n === 6 ? 70 : 50 });
+      : n === 4 ? { text: "Higher usage", usagePercent: 60 }
+        : { text: "Done", usagePercent: n === 6 ? 60 : 40 });
   await session.prompt("First request");
   await session.prompt("Second request");
   await session.prompt("Third request");
   await session.prompt("Fourth request");
   assert.equal(requests.length, 6);
-  const [first, retry50, third, fourth, retry70] = requests.slice(1, 6);
-  assert.equal(JSON.stringify(first.messages).match(/reached 50%/g)?.length, 1);
-  assert.equal(JSON.stringify(retry50.messages).match(/reached 50%/g)?.length, 1);
-  assert.doesNotMatch(JSON.stringify(retry50.messages), /reached 70%/);
-  assert.doesNotMatch(JSON.stringify(third.messages), /reached (50|70)%/);
-  assert.equal(JSON.stringify(fourth.messages).match(/reached 70%/g)?.length, 1);
-  assert.doesNotMatch(JSON.stringify(fourth.messages), /reached 50%/);
-  assert.equal(JSON.stringify(retry70.messages).match(/reached 70%/g)?.length, 1);
-  assert.doesNotMatch(JSON.stringify(retry70.messages), /reached 50%/);
+  const [first, retry40, third, fourth, retry60] = requests.slice(1, 6);
+  assert.equal(JSON.stringify(first.messages).match(/reached 40%/g)?.length, 1);
+  assert.equal(JSON.stringify(retry40.messages).match(/reached 40%/g)?.length, 1);
+  assert.doesNotMatch(JSON.stringify(retry40.messages), /reached 60%/);
+  assert.doesNotMatch(JSON.stringify(third.messages), /reached (40|60)%/);
+  assert.equal(JSON.stringify(fourth.messages).match(/reached 60%/g)?.length, 1);
+  assert.doesNotMatch(JSON.stringify(fourth.messages), /reached 40%/);
+  assert.equal(JSON.stringify(retry60.messages).match(/reached 60%/g)?.length, 1);
+  assert.doesNotMatch(JSON.stringify(retry60.messages), /reached 40%/);
   await session.prompt("Final request");
   assert.equal(requests.length, 7);
-  assert.doesNotMatch(JSON.stringify(requests[6].messages), /reached (50|70)%/);
+  assert.doesNotMatch(JSON.stringify(requests[6].messages), /reached (40|60)%/);
 }, { retry: { baseDelayMs: 1, maxRetries: 1 } });
 
 withSession("switching branches hides shortcuts targeting the previous transcript", async ({ session, requests, script }) => {
@@ -528,7 +533,7 @@ withSession("a receipt and a pressure crossing share one request", async ({ sess
   assert.equal(requests.length, 2);
   const note = requests[1].messages.at(-1).content;
   assert.match(note, /Freehand edit rejected\. .*Stale Freehand view/);
-  assert.match(note, /reached 50%/);
+  assert.match(note, /reached 40%/);
   assert.equal(JSON.stringify(requests[1].messages).match(/Freehand edit rejected/g)?.length, 1);
 });
 
@@ -590,7 +595,11 @@ withSession("when both reviews are due the full review wins and resets the tool 
   assert.match(prompts[full + 1], /what changed over the last tool round/);
 }, { config: { threshold: true, perToolRun: true, thresholdTokens: 10, toolTurnInterval: 1 } });
 
-const targetPrompt = request => ai.getCurrentSystemPrompt(request.messages);
+function targetPrompt(request) {
+  const tail = request.messages.at(-1);
+  return tail?.role === "user" && typeof tail.content === "string" && tail.content.startsWith("<freehand-target-review>")
+    ? tail.content : ai.getCurrentSystemPrompt(request.messages);
+}
 const targetConfig = { threshold: true, perToolRun: true, thresholdTokens: 5000, targetTokens: 3300, toolTurnInterval: 1 };
 const largeEvidence = "obsolete log output ".repeat(1050);
 const bigToolRound = () => ({ calls: [bash("research", "yes 'obsolete log output' | head -1050")] });
@@ -1051,6 +1060,171 @@ for (const hook of ["context", "context_with_system", "before_provider_request"]
   assert.ok(!existsSync(join(dirname(path), prior.original)));
 }, { faux: true, freehandLast: hook === "before_provider_request" });
 
+withSession("auto on a large window does not interrupt a task just for crossing 64k", async ({ session, requests, script }) => {
+  script((_req, n) => n === 1 ? { text: largeEvidence.repeat(13), usagePercent: 20 } : { text: "Done" });
+  await session.prompt("Collect logs");
+  await session.prompt("Finish the report");
+  assert.equal(requests.length, 2);
+  assert.ok(requests[1].messages.some(m => m.role === "assistant" && m.content[0].text.length > 256000));
+  assert.doesNotMatch(JSON.stringify(requests[1].messages), /freehand-target-review|Trim obsolete history/);
+}, { contextWindow: 500_000 });
+
+withSession("75% forces one batch below 30%, resumes the task, then rearms on a fresh sample", async ({ session, requests, script, notices }) => {
+  script((req, n) => n === 1 ? bigToolRound() : n === 2 ? { text: targetedProposal(req, "summary", "Retained evidence") }
+    : { text: "Done", usagePercent: n === 3 ? 20 : 40 });
+  await session.prompt("Keep investigating");
+  assert.equal(requests.length, 3, notices.join("\n"));
+  assert.match(targetPrompt(requests[1]), /Required review at 75%.*strictly below 2100 estimated tokens/);
+  assert.doesNotMatch(JSON.stringify(requests[1].messages), /reached (40|60)%/);
+  assert.equal(requests[2].messages.find(m => m.toolCallId === "research").content[0].text, "Retained evidence");
+  assert.doesNotMatch(JSON.stringify(requests[2].messages), /freehand-target-review/);
+  await session.prompt("New work");
+  await session.prompt("More work");
+  assert.match(requests[4].messages.at(-1).content, /reached 40%/);
+}, { contextWindow: 7000, autoCompact: false });
+
+withSession("auto ignores fixed input when nothing substantial is editable", async ({ session, requests, script }) => {
+  script(() => ({ text: "Tiny reply", usagePercent: 75 }));
+  await session.prompt("Keep this input: " + largeEvidence.repeat(2));
+  await session.prompt("Continue");
+  assert.equal(requests.length, 2);
+  assert.doesNotMatch(JSON.stringify(requests[1].messages), /freehand-target-review/);
+}, { contextWindow: 12_000, autoCompact: false });
+
+for (const [action, notice] of [["KEEP", /No effective reduction/], ["partial", /target is still unmet/]]) {
+  withSession("forced review stops safely without a loop on " + action, async ({ session, requests, script, notices }) => {
+    script((req, n) => n === 1 ? bigToolRound() : { text: action === "KEEP" ? "KEEP" : targetedProposal(req, "summary", largeEvidence.slice(0, 16000)) });
+    await session.prompt("Review and finish");
+    assert.equal(requests.length, 2, notices.join("\n"));
+    assert.match(targetPrompt(requests[1]), /Required review at 75%/);
+    assert.match(notices.join("\n"), notice);
+    assert.ok(!session.messages.some(message => message.content?.[0]?.text === "KEEP"));
+    if (action === "KEEP") {
+      await session.prompt("Retry the task");
+      assert.equal(requests.length, 3);
+      assert.match(targetPrompt(requests[2]), /Required review at 75%/);
+    }
+  }, { contextWindow: 7000, autoCompact: false });
+}
+
+withSession("required review uses a compact revision-bound index before sending an oversized request", async ({ session, requests, script, notices }) => {
+  script((req, n) => {
+    if (n === 1) return { calls: [...bigToolRound().calls, ...Array.from({ length: 12 }, (_, i) => bash("small" + i, "printf ok"))] };
+    if (n !== 2) return { text: "Done" };
+    const prompt = targetPrompt(req);
+    const scope = prompt.match(/^Scope: (.+)$/m)?.[1];
+    const rows = JSON.parse(prompt.match(/^Editable entries: (.+)$/m)[1]);
+    const id = rows.find(row => typeof row === "string" && row.startsWith("T:"))?.slice(2);
+    return { text: JSON.stringify({ type: "proposal", id: "compact-edit", scope,
+      edits: [{ id, op: "summary", text: "Retained sample" }] }) };
+  });
+  await session.prompt("Process all results");
+  assert.match(targetPrompt(requests[1]), /Compact index/);
+  assert.ok(requestSize(requests[1]) < 7200);
+  assert.equal(requests.length, 3, notices.join("\n"));
+  assert.equal(requests[2].messages.find(m => m.toolCallId === "research").content[0].text, "Retained sample");
+}, { contextWindow: 7200, autoCompact: false });
+
+withSession("an oversized required review pages text first and still validates the full input", async ({ session, requests, script, notices }) => {
+  script((_req, n) => n === 1 ? bigToolRound() : { text: "KEEP" });
+  await session.prompt("Analyze and finish");
+  assert.equal(requests.length, 2);
+  assert.match(targetPrompt(requests[1]), /Required review at 75%/);
+  assert.match(requests[1].messages.find(m => m.toolCallId === "research").content[0].text, /Freehand data/);
+  assert.ok(requestSize(requests[1]) < 6300);
+  assert.match(notices.join("\n"), /No effective reduction/);
+  assert.ok(session.messages.some(m => m.toolCallId === "research" && m.content[0].text.length > 20000));
+}, { contextWindow: 6300, autoCompact: false });
+
+withSession("75% measured by Pi takes precedence over both reminders even when local estimates are lower", async ({ session, requests, script, notices }) => {
+  script((_req, n) => n === 1 ? { text: largeEvidence, usagePercent: 75, output: 0 } : { text: "KEEP" });
+  await session.prompt("Collect logs");
+  await session.prompt("Continue");
+  assert.equal(requests.length, 2);
+  assert.match(targetPrompt(requests[1]), /Required review at 75%.*strictly below 30000 estimated tokens/);
+  assert.doesNotMatch(JSON.stringify(requests[1].messages), /reached (40|60)%/);
+  assert.match(notices.join("\n"), /No effective reduction/);
+}, { contextWindow: 100_000 });
+
+for (const [name, config, note] of [
+  ["threshold", { threshold: true, thresholdTokens: 4000 }, /Review the full transcript/],
+  ["tool interval", { perToolRun: true, toolTurnInterval: 1 }, /what changed over the last tool round/],
+]) withSession(`explicit ${name} reminder is not consumed by a simultaneous soft review`, async ({ session, requests, script }) => {
+  script((_req, n) => n === 1 ? bigToolRound() : { text: "Done" });
+  await session.prompt("Review the data");
+  await session.prompt("Continue");
+  assert.equal(requests.length, 3);
+  assert.match(requests[1].messages.at(-1).content, note);
+  assert.doesNotMatch(JSON.stringify(requests), /freehand-target-review/);
+}, { config: { ...config, workingSetTokens: 4900 }, contextWindow: 7000, autoCompact: false });
+
+withSession("an explicit reminder does not disable a required review on the next high-pressure task", async ({ session, requests, script }) => {
+  script((_req, n) => n === 1 ? bigToolRound() : { text: n === 2 ? "Done" : "KEEP" });
+  await session.prompt("Review the data");
+  assert.match(requests[1].messages.at(-1).content, /Review the full transcript/);
+  await session.prompt("Continue");
+  assert.match(targetPrompt(requests[2]), /Required review at 75%/);
+}, { contextWindow: 7000, config: { threshold: true, thresholdTokens: 4000 }, autoCompact: false });
+
+withSession("a manual tidy can read a large result without triggering a second working-set review", async ({ session, requests, script }) => {
+  script((_req, n) => n === 1 ? bigToolRound() : { text: "Done" });
+  await session.prompt("/freehand-tidy keep decisions");
+  await session.waitForIdle();
+  assert.equal(requests.length, 2);
+  assert.doesNotMatch(JSON.stringify(requests[1].messages), /freehand-target-review/);
+  await session.prompt("New task");
+  assert.match(targetPrompt(requests[2]), /Required review at 75%/);
+}, { contextWindow: 7000, autoCompact: false });
+
+withSession("a late edit does not evict a plain meter in the unchanged prefix", async ({ session, requests, script }) => {
+  script((req, n) => n === 1 ? { calls: [bash("earlier", "echo ok")] } : n === 2 ? { text: retained }
+    : n === 3 ? { calls: [writeProposal(req)] } : { text: "Done" });
+  await session.prompt("Collect evidence");
+  await session.prompt("Shorten the evidence");
+  const prefix = requests[1].messages.slice(1);
+  assert.match(prefix.at(-1).content, /\[meter\]/);
+  assert.deepEqual(requests[3].messages.slice(1, prefix.length + 1), prefix);
+  assert.equal(requests[3].messages[prefix.length + 1].content[0].text, compacted);
+});
+
+withSession("the 17th tool round does not evict the first status and invalidate a warm prefix", async ({ session, requests, script }) => {
+  script((_req, n) => n <= 18 ? { calls: [bash(`round-${n}`, "echo ok")] } : { text: "Done" });
+  await session.prompt("Run the checks");
+  assert.equal(requests.length, 19);
+  const prior = requests[16].messages.slice(1);
+  assert.match(JSON.stringify(prior), /<freehand-state>/);
+  assert.deepEqual(requests.at(-1).messages.slice(1, prior.length + 1), prior);
+});
+
+for (const [name, attempt] of [
+  ["blocked tool", () => ({ calls: [bash("forbidden", "touch unexpected")] })],
+  ["plain task answer", () => ({ text: "Task already completed" })],
+  ["stale edit", req => ({ text: targetedProposal(req, "summary", "short").replace(/"rev":"[^"]+"/, '"rev":"stale"') })],
+  ["expansion", req => ({ text: targetedProposal(req, "summary", largeEvidence.repeat(2)) })],
+]) withSession(`soft review resumes once without accepting a ${name}`, async ({ session, requests, script, isolated, notices }) => {
+  script((req, n) => n === 1 ? bigToolRound() : n === 2 ? attempt(req) : { text: "Done" });
+  await session.prompt("Finish the task");
+  assert.equal(requests.length, 3, notices.join("\n"));
+  assert.equal(existsSync(join(isolated.cwd, "unexpected")), false);
+  assert.match(notices.join("\n"), /kept the working set/);
+  const [original, review, resumed] = requests;
+  assert.equal(ai.getCurrentSystemPrompt(original.messages), ai.getCurrentSystemPrompt(review.messages));
+  assert.match(review.messages.at(-1).content, /^<freehand-target-review>/);
+  assert.deepEqual(resumed.messages.slice(1), review.messages.slice(1, -1));
+  assert.doesNotMatch(JSON.stringify(resumed.messages), /forbidden|Task already completed|freehand-target-review/);
+  const branch = session.sessionManager.getBranch();
+  assert.ok(!branch.some(e => e.customType === "amox-pi-freehand.memory-v1" || e.type === "compaction"));
+  assert.equal(branch.filter(e => e.message?.toolCallId === "research").length, 1);
+  assert.ok(!JSON.stringify(branch).includes("<freehand-target-review>"));
+}, { faux: true, config: { workingSetTokens: 4096 } });
+
+withSession("a failed provider request in a soft review still stops the task", async ({ session, requests, script }) => {
+  script((_req, n) => n === 1 ? bigToolRound() : { error: "400 Bad Request" });
+  await session.prompt("Finish the task");
+  assert.equal(requests.length, 2);
+  assert.match(targetPrompt(requests[1]), /Working set above 4096/);
+}, { config: { workingSetTokens: 4096 } });
+
 withSession("working set asks the model first; KEEP retains full results and still allows ranged reads", async ({ session, requests, script }) => {
   script((req, n) => {
     if (n === 1) return { calls: [bash("research", "seq 1 1050 | awk '{print \"obsolete log output line\", $1}'")] };
@@ -1081,7 +1255,8 @@ withSession("soft review can replace an unabridged log with the model's own summ
   assert.ok(review.messages.find(m => m.toolCallId === "research").content[0].text.length > 20000);
   assert.equal(requests[2].messages.find(m => m.toolCallId === "research").content[0].text, "model chose this evidence");
   const manifest = JSON.parse(targetPrompt(review).match(/^Editable entries: (.+)$/m)[1]);
-  assert.ok(manifest.some(row => row.role === "toolResult"));
+  assert.ok(manifest.some(row => row.role === "toolResult" && row.tokens > 4096));
+  assert.ok(manifest.every(row => !Object.hasOwn(row, "preview")));
 }, { faux: true, config: { workingSetTokens: 4096 } });
 
 withSession("paging a revised result reads the revision rather than the original", async ({ session, requests, script }) => {
@@ -1206,9 +1381,12 @@ for (const action of ["KEEP", "expand", "tool"]) withSession(`emergency review s
   if (action === "expand") assert.match(notices.join("\n"), /No effective reduction/);
 });
 
-withSession("explicit history rejection rolls back the edit and retries the task without repeating the tool", async ({ session, requests, script, notices }) => {
+for (const error of [
+  "400 An assistant message with 'tool_calls' must be followed by tool messages",
+  "No tool output found for tool call call_00_test. (request_id: test)",
+]) withSession(`history rejection rolls back and retries without repeating the tool: ${error}`, async ({ session, requests, script, notices }) => {
   script((req, n) => n === 1 ? { text: retained } : n === 2 ? { calls: [writeProposal(req)] }
-    : n === 3 ? { error: "400 An assistant message with 'tool_calls' must be followed by tool messages" } : { text: "Recovered" });
+    : n === 3 ? { error } : { text: "Recovered" });
   await session.prompt("Initial");
   await session.prompt("Use the evidence");
   assert.equal(requests.length, 4, notices.join("\n"));

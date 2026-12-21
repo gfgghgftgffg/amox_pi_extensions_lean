@@ -1,6 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
-  DEFAULT_WORKING_SET_TOKENS,
+  DEFAULT_WORKING_SET_PERCENT,
   FREEHAND_MODES,
   MIN_WORKING_SET_TOKENS,
   isFreehandGlob,
@@ -9,7 +9,9 @@ import {
   type FreehandEffectiveConfig,
   type FreehandMode,
 } from "./config.ts";
+import { workingLimit } from "./working-set.ts";
 import { displayLabel, terminalText } from "./ui-review.ts";
+import { parseReplayRates, replayBranch, replaySummary } from "./replay.ts";
 
 export { reviewFreehandItems, type FreehandReviewDecision, type FreehandReviewItem } from "./ui-review.ts";
 
@@ -73,11 +75,19 @@ function detailLines(ctx: ExtensionContext, state: FreehandUIState): string[] {
   const time = lastRun ? new Date(lastRun.timestamp).toLocaleString() : "Never";
   const duration = lastRun?.durationMs === undefined ? "" : ` (${lastRun.durationMs} ms)`;
   const sessionPath = ctx.sessionManager.getSessionFile();
-  const workingSet = workingSetTokens ?? DEFAULT_WORKING_SET_TOKENS;
+  const window = context?.contextWindow ?? ctx.model?.contextWindow;
+  const workingSet = workingLimit(workingSetTokens, window);
+  const budgetSource = workingSetTokens === undefined
+    ? window ? ` (auto: ${DEFAULT_WORKING_SET_PERCENT}% of window)` : " (unknown window fallback)"
+    : workingSet < workingSetTokens ? ` (capped from ${workingSetTokens.toLocaleString()})` : "";
   return [
     ...heading(state).split("\n"),
     `Manage Pi compaction: ${state.effective.manageCompaction ? "on" : "off"}`,
-    `Working set: ${workingSet.toLocaleString()} tokens${workingSetTokens === undefined ? " (default)" : ""}`,
+    `Working set: ${workingSet.toLocaleString()} tokens${budgetSource}`,
+    ...(state.effective.manageCompaction && workingSetTokens === undefined && window
+      ? [threshold || perToolRun
+        ? "Review cycle: prepare 30% · explicit reminders · require 75% · reset <30%"
+        : "Review cycle: prepare 30% · optional 40% · recommend 60% · require 75% · reset <30%"] : []),
     `Threshold review: ${threshold ? `on at ${thresholdTokens.toLocaleString()} context tokens` : "off"}`,
     ...(threshold && targetTokens !== undefined ? [`Target: below ${targetTokens.toLocaleString()} estimated input tokens`] : []),
     `Per-tool-run reminder: ${perToolRun ? `every ${toolTurnInterval} completed tool round${toolTurnInterval === 1 ? "" : "s"}` : "off"}`,
@@ -181,7 +191,9 @@ export function createFreehandUI(host: FreehandUIHost) {
     const { config } = host.getState(ctx);
     const defaultMode = `Default mode · ${config.defaultMode}`;
     const manageCompaction = `Manage Pi compaction · ${config.manageCompaction ? "on" : "off"}`;
-    const workingSetTokens = `Working set · ${config.workingSetTokens?.toLocaleString() ?? DEFAULT_WORKING_SET_TOKENS.toLocaleString()} tokens${config.workingSetTokens === undefined ? " (default)" : ""}`;
+    const workingSetTokens = config.workingSetTokens === undefined
+      ? `Working set · auto (${DEFAULT_WORKING_SET_PERCENT}% of window)`
+      : `Working set · ${config.workingSetTokens.toLocaleString()} tokens`;
     const threshold = `Threshold review · ${config.threshold ? "on" : "off"}`;
     const perToolRun = `Per-tool-run reminder · ${config.perToolRun ? "on" : "off"}`;
     const thresholdTokens = `Threshold · ${config.thresholdTokens.toLocaleString()} context tokens`;
@@ -207,7 +219,7 @@ export function createFreehandUI(host: FreehandUIHost) {
       patch = { manageCompaction: !config.manageCompaction };
     } else if (selected === workingSetTokens) {
       const value = await ctx.ui.input(
-        `Working set tokens (minimum ${MIN_WORKING_SET_TOKENS.toLocaleString()}, blank for ${DEFAULT_WORKING_SET_TOKENS.toLocaleString()} default)`,
+        `Working set tokens (minimum ${MIN_WORKING_SET_TOKENS.toLocaleString()}, blank for auto: ${DEFAULT_WORKING_SET_PERCENT}% of window)`,
         config.workingSetTokens?.toString(),
       );
       if (value === undefined) return;
@@ -304,7 +316,12 @@ export function createFreehandUI(host: FreehandUIHost) {
       else if (command === "restore") await run(ctx, () => host.restoreModelChoice(ctx));
       else if (command === "review") await run(ctx, () => host.reviewPending(ctx));
       else if (command === "status") await run(ctx, () => ctx.ui.notify(detailLines(ctx, host.getState(ctx)).join("\n"), "info"));
-      else ctx.ui.notify("Usage: /freehand [status|on|ask|off|restore|review]", "warning");
+      else if (command === "replay" || command.startsWith("replay ")) await run(ctx, () => {
+        const csv = command.slice("replay".length).trim();
+        const price = csv ? parseReplayRates(ctx.model && `${ctx.model.provider}/${ctx.model.id}`, csv) : undefined;
+        ctx.ui.notify(replaySummary(replayBranch(ctx.sessionManager.getBranch(), price)), "info");
+      });
+      else ctx.ui.notify("Usage: /freehand [status|on|ask|off|restore|review|replay]", "warning");
     },
   };
 }

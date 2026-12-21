@@ -12,6 +12,9 @@ export type { MemoryOperation, MemoryOriginal, MemoryProposal, MemoryRow } from 
 export type MemorySession = Pick<ExtensionContext["sessionManager"],
   "getSessionId" | "getEntries" | "getBranch" | "buildSessionProjection">;
 
+/** Only invalid model replies are skippable. Storage and boundary errors still stop the review. */
+export class InvalidReviewResponse extends Error {}
+
 export type MemoryInput = { line: string; editableIds: ReadonlySet<string> } | { proposal: MemoryProposal };
 
 export interface MemoryOptions {
@@ -219,7 +222,7 @@ function rangeView(count: number, hash: string): string {
 function rangeProposal(draft: Record<string, unknown>, rows: readonly Record<string, unknown>[],
   snapshot: Snapshot, publishedView: string | undefined, id: string): MemoryProposal {
   const { scope, targets } = snapshot;
-  const stale = "Stale Freehand view. Read the current transcript before submitting a range";
+  const stale = "Stale Freehand view. Copy the exact view string from line 1 of the current transcript and recheck the target row numbers";
   if (!publishedView || digest([scope, rows]) !== publishedView) throw new Error(stale);
   let viewCount = rows.length;
   if (draft.view !== publishedView.slice(0, 16) && draft.view !== rangeView(viewCount, publishedView)) {
@@ -467,7 +470,7 @@ export class FreehandMemory {
     if (source !== contents) atomicWrite(snapshot.transcriptPath, contents);
     inbox?.finish();
     this.lastPublished = { path: snapshot.transcriptPath, content: contents, rows: numberedRows, lineCount: 1 + rows.length + receipts.length };
-    if (responseError) throw responseError;
+    if (responseError) throw new InvalidReviewResponse(errorMessage(responseError));
     return { transcriptPath: snapshot.transcriptPath, proposalPath: snapshot.proposalPath, scope: snapshot.scope,
       rangeView: header.view, rows, receipts,
       newReceiptIds: state.receipts.slice(priorReceiptCount).map(receipt => receipt.id), notices,
@@ -582,6 +585,6 @@ export function memoryPrompt(view: Pick<MemoryView, "transcriptPath" | "proposal
   return [
     `Transcript file: ${JSON.stringify(view.transcriptPath)}`,
     `Proposal inbox: ${JSON.stringify(view.proposalPath)}`,
-    'The rows are conversation history for this branch. To edit it, append {"view":"HEADER_VIEW","replaces":[4,6],"content":"summary"} to the inbox using the header view and row numbers. Omit content to drop the range. The header describes other edits and how to read available originals.',
+    'To edit branch history, read the transcript header and target rows. Append one JSON line to the inbox: copy "view" from line 1, set "replaces" to the inclusive pair of row numbers (n), and "content" to the summary. For a log use the toolResult row number twice, not the assistant call. Omit content to drop the range. See the header for other edits and originals.',
   ].join("\n");
 }

@@ -75,7 +75,7 @@ test("shell proposal, persisted per-entry review, native application, media reca
   write(view, batch);
   assert.equal(memoryPrompt(view).split("\n")[0], `Transcript file: ${JSON.stringify(view.transcriptPath)}`);
   assert.ok(memoryPrompt(view).includes(JSON.stringify(view.proposalPath)));
-  assert.doesNotMatch(memoryPrompt(view), /base64|\bjq\b|cat >>/);
+  assert.doesNotMatch(memoryPrompt(view), /base64|\bjq\b|cat >>|HEADER_VIEW/);
   assert.equal(readFileSync(view.transcriptPath, "utf8").includes(image.data), false);
   assert.equal(row(view, first).original, undefined);
   const originalPath = join(dirname(view.transcriptPath), row(view, second).original);
@@ -202,6 +202,33 @@ test("rejects altered numbered rows and allows retrying the same range after ref
   assert.ok(pending);
   apply(memory, session, pending.id);
   assert.deepEqual(projected(session, id).content, [text("summary")]);
+});
+
+test("a range mistaking a textless tool call for its output cannot insert a message between them", t => {
+  const { memory, session } = fixture(t);
+  const call = { type: "toolCall", id: "a", name: "read", arguments: {} };
+  const thinking = { type: "thinking", thinking: "reason", thinkingSignature: "signed" };
+  const id = session.appendMessage(assistant(thinking, call));
+  const result = session.appendMessage(tool("a", text("the actual evidence")));
+  const view = memory.sync(session);
+  write(view, { view: view.rangeView, replaces: [1, 1], content: "mistargeted" });
+  const refreshed = memory.sync(session);
+  assert.match(refreshed.receipts.at(-1).reason, /Select the tool result/);
+  assert.equal(refreshed.pending, undefined);
+  assert.deepEqual(projected(session, id).content, [thinking, call]);
+  assert.deepEqual(projected(session, result).content, [text("the actual evidence")]);
+});
+
+test("assistant replacements stay before parallel tool calls while retaining opaque blocks", t => {
+  const { memory, session } = fixture(t);
+  const calls = ["a", "b"].map(id => ({ type: "toolCall", name: "read", id, arguments: {} }));
+  const thinking = { type: "thinking", thinking: "reason", thinkingSignature: "signed" };
+  const id = session.appendMessage(assistant(thinking, ...calls, text("old explanation")));
+  for (const call of calls) session.appendMessage(tool(call.id, text("evidence")));
+  const view = memory.sync(session);
+  write(view, proposal(view, "replace-text", edit(view, id, "replace", "short")));
+  apply(memory, session, "replace-text");
+  assert.deepEqual(projected(session, id).content, [thinking, text("short"), ...calls]);
 });
 
 test("preserves tool pairing through result edits and requires coherent group drop and restore", (t) => {

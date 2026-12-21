@@ -26,7 +26,7 @@
 - 动态状态和回执从系统提示移到了冻结的对话尾注。同一条尾注在后续请求保持原样。尾注按 transcript `scope` 区分，切分支后不会显示指向旧分支的 Bash 命令。 [请求投影](../packages/amox-pi-freehand/host-lifecycle.ts)
 - 范围提案可写成 `{"view":"从头部复制","replaces":[4],"content":"摘要"}`。`[4,6]` 让第 4 条保留摘要并移除第 5、6 条。省略 `content` 则移除指定范围。原格式仍支持跨范围编辑和恢复。旧视图对应的条目保持原样时，追加新消息不会让它过期。 [范围校验](../packages/amox-pi-freehand/memory.ts)
 - 回执在 Pi 保存后反馈一次，区分 `applied`、`rejected` 和 `interrupted`。`applied` 表示 Pi 持久化了编辑批次，上游接受修改后的请求是后续事件。收到回执的这一轮暂停整理提醒。低于 128 个估算 token 的工具结果也不提供快捷提案，防止模型反复整理编辑命令产生的空输出。 [轮末回执和提示](../packages/amox-pi-freehand/host-lifecycle.ts)
-- `threshold` 和 `perToolRun` 可独立开关。默认都关闭，由模型自行决定何时整理，上下文占用达到 50% 和 70% 时分别提醒。两者都开启时，任一条件都可触发整理。开启 `threshold` 后可用 `targetTokens` 指定整理目标。 [配置](../packages/amox-pi-freehand/config.ts)
+- `threshold` 和 `perToolRun` 可独立开关。默认都关闭。默认在 30% 本地预备，40% 和 60% 各提醒一次，在 75% 且有足够可精简内容时强制整理到 30% 以下。任意阶段都可在正常任务确认用量严格低于 30% 后开始新周期。两者都开启时，任一条件都可触发整理。开启 `threshold` 后可用 `targetTokens` 指定整理目标。 [配置](../packages/amox-pi-freehand/config.ts)
 - Starline 读取 Pi 当前上下文估算。编辑应用后只要活跃 token 净减少，任务结束时占比会刷新。500K 窗口少 1,000 token 只降 0.2 个百分点，整数显示可能看不出变化。 [Starline](https://github.com/Andy8647/pi-starline)
 
 ## 日常短测

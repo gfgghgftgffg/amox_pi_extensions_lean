@@ -1131,7 +1131,8 @@ for (const invalid of [false, true]) withSession("a source reference retains onl
     if (n !== 2) return { text: "Done" };
     const prompt = targetPrompt(req);
     const rows = JSON.parse(prompt.match(/^Editable entries: (.+)$/m)[1]);
-    assert.match(prompt, /ref:true.*op:"reference"/);
+    assert.match(prompt, /Use summary when the evidence fits a short excerpt.*ref:true.*op:"reference"/);
+    assert.match(prompt, /provenance, not a request to reread/);
     assert.deepEqual(rows.filter(r => r.ref).map(r => r.role), ["toolResult"]);
     id = rows.find(r => r.ref).id;
     return { text: targetedProposal(req, "reference", invalid ? "  " : "selected facts") };
@@ -1143,7 +1144,7 @@ for (const invalid of [false, true]) withSession("a source reference retains onl
     assert.ok(result.length > 20000);
   } else {
     assert.equal(requests.length, 3, notices.join("\n"));
-    assert.equal(result, `selected facts\n[Freehand source: transcript entry ${id}, see original if still available]`);
+    assert.equal(result, `selected facts\n[Freehand source ID: ${id}]`);
     const path = transcriptPath(requests[2]);
     const row = readFileSync(path, "utf8").trim().split("\n").map(JSON.parse).find(r => r.type === "entry" && r.id === id);
     assert.ok(!row.textPath);
@@ -1175,7 +1176,7 @@ withSession("a second cycle can cite a new source without relabeling a previous 
   const rows = readFileSync(path, "utf8").trim().split("\n").map(JSON.parse);
   for (const [i, n] of [1, 4].entries()) {
     const result = requests[5].messages.find(m => m.toolCallId === "source-" + n).content[0].text;
-    assert.equal(result, `release ${n}\n[Freehand source: transcript entry ${ids[i]}, see original if still available]`);
+    assert.equal(result, `release ${n}\n[Freehand source ID: ${ids[i]}]`);
     const row = rows.find(r => r.id === ids[i]);
     const original = JSON.parse(readFileSync(join(dirname(path), row.original), "utf8"));
     assert.equal(original.id, ids[i]);
@@ -1199,7 +1200,7 @@ withSession("after two reviews and a restart, a tool can resolve the first citat
       const reports = req.messages.filter(m => m.role === "toolResult");
       assert.equal(reports.length, 2);
       for (const value of values) assert.ok(!JSON.stringify(req.messages).includes(value));
-      const id = reports[0].content[0].text.match(/transcript entry ([\w-]+),/)[1];
+      const id = reports[0].content[0].text.match(/Freehand source ID: ([\w-]+)\]/)[1];
       // The tool sees only the current transcript path and the retained citation.
       const lookup = [
         'const fs = require("node:fs"), path = require("node:path");',

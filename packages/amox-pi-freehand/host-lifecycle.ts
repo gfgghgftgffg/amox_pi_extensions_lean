@@ -55,7 +55,7 @@ function expandReview(line: string, { compactRevisions: revisions, referenceable
     // never original text or a path that may disappear on a branch switch.
     if (edit.op === "reference" && referenceable?.has(edit.id) && typeof edit.text === "string" && edit.text.trim()) {
       edit.op = "summary";
-      edit.text += `\n[Freehand source: transcript entry ${edit.id}, see original if still available]`;
+      edit.text += `\n[Freehand source ID: ${edit.id}]`;
     }
   }
   return JSON.stringify(draft);
@@ -505,7 +505,7 @@ export const installFreehandHost: HostExtension = (pi, adapters) => {
           ? 'Format: {"type":"proposal","id":"fresh-id","scope":"SCOPE","edits":[{"id":"ENTRY_ID","op":"summary","text":"retained facts"}]}. For drop omit text.'
           : 'Format: {"type":"proposal","id":"fresh-id","scope":"SCOPE","edits":[{"id":"ENTRY_ID","rev":"REV","op":"summary","text":"retained facts"}]}. For drop omit text.',
         !compact && referenceable.size > 0
-          ? 'For dense results marked ref:true, op:"reference" adds the source entry ID to your text. Keep active facts, exact evidence and lookup keys rather than duplicating whole tables. If needed later, check that ID in the current transcript and read only the relevant parts of its original if available.' : undefined,
+          ? 'Use summary when the evidence fits a short excerpt. For dense results marked ref:true, op:"reference" adds the source entry ID to your text. Retain exact facts for the next steps and lookup keys for omitted detail. The ID is provenance, not a request to reread. Only resolve missing evidence via the current transcript if available.' : undefined,
         `Scope: ${scope}`,
         `Editable entries: ${JSON.stringify(compact ? manifest.map(row => (row.role === "assistant" ? "A:" : "T:") + row.id) : index)}`,
         "</freehand-target-review>",

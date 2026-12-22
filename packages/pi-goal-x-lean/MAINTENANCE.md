@@ -4,7 +4,7 @@ Keep this file in English.
 
 ## Upstream Baseline and Packaging
 
-- **Original repository facade** — `@gfgghgftgffg/pi-goal-x-lean` depends on exact `pi-goal-x@0.37.1` and `jiti@2.7.0`; it does not copy the engine. There is no external lean-author repository for this package.
+- **Original repository facade** — `@gfgghgftgffg/pi-goal-x-lean` pins `pi-goal-x` and `jiti` exactly in `package.json`; it does not copy the engine. There is no external lean-author repository for this package.
 - **SHA-512 npm source verification** — Because published `pi-goal-x` releases carry no npm `gitHead` field, daily maintenance compares exact npm tarballs with SHA-512 integrity rather than inferring a Git commit or tag.
 - **Host & file contracts** — Local development verification targets Pi `1.7.0`, and the facade requires Pi `>=1.7.0 <2.0.0` (upstream allows `>=1.4.0 <2.0.0`). Helper modules (`index.ts`, `router.ts`, `integration.ts`, `delegation.ts`, `runtime.ts`) are declared published sources and must remain synchronized across `maintenance/manifest.json` (`sourceFiles`), `package.json` (`files`), and the npm archive validator.
 
@@ -52,6 +52,12 @@ python3 scripts/measure-goal-provider.py  # requires tiktoken==0.12.0
 `tests/fixtures/provider-baseline.json` stores the pre-router lean baseline tokenized with `tiktoken==0.12.0` (`gpt-4o`) against canonicalized loopback request bodies.
 
 ## Upstream Review History
+
+### Goal X 0.37.1 → 0.39.4 — upstream verification defaults
+
+- Compared the exact npm publications in `sources.json`; neither bundles a changelog. Entrypoint, Pi/TypeBox peers, Node floor, lazy shell and seven native registrations are unchanged. The paged `get_goal` result still separates model text from `details.goal` and success-only `details.page`.
+- The private Jiti graph must still keep the shell and sink together. `goal-events.ts` retains the ledger subscription and session ownership check, and now awaits outbound flushing after teardown. Global-only `module`, `hooks` and `sinks` can run trusted code or send ledger data. Only a configured webhook sends the project path and event batch; the decision hook can approve without a model audit.
+- `goal-verify-command.ts` extends trust from the command embedded in the goal contract to each command in the effective project `verify` list. `goal-drafting-tools.ts` saves that trust after confirmation, which `goal-questionnaire.ts` can synthesize on no-UI hosts. The owner chose to follow this upstream behavior, including headless confirmation. Do not add a second approval store. A print-mode draft and tweak with `PI_GOAL_AUTO_CONFIRM` unset and project `verify: ["node --version"]` produced one trust record in an isolated agent directory with the existing `jiti@2.7.0` pin. Keep the opt-out documented.
 
 ### Goal X 0.36.4 → 0.37.1
 

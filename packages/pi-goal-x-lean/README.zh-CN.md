@@ -71,7 +71,7 @@ Lean 默认仍使用精简提示和双工具接口。可在全局文件 `~/.pi/a
 
 - **附加指令** — 目标活跃时，每次模型请求都会附带 `instructions.goal`，建议保持简短。`instructions.draft` 适用于 `/goal`、`/sisyphus` 和 `/goal-tweak`；`instructions.auditor` 发送给完成审核器。
 - **终端显示** — `dashboard` 控制面板布局、边框和显示行。`texts` 以完整英文原文为键替换终端文案，替换时需保留 `{status}` 等占位符。两者均不改变模型提示词。
-- **JavaScript 模块** — 仅全局设置可指定 `module`。模块在 Pi 进程内执行代码，可通过 `dashboard` 自定义面板或通过 `onEvent` 响应事件，因此只应加载可信文件。相对路径以 Pi agent 目录为基准。修改模块文件或 `texts` 后请执行 `/reload`。项目设置可以覆盖审核器指令，依赖审核结果前请先检查这些设置。
+- **模块、钩子与事件输出** — 只有全局设置可以加载 `module` 文件、执行事件 `hooks` 或配置 `sinks`。只加载可信模块：模块可以跳过模型审核并直接批准完成目标。配置 webhook 后，项目路径和 Goal 日志事件会发送到指定地址。模块相对路径以 Pi agent 目录为基准。修改模块文件或 `texts` 后请执行 `/reload`。依赖审核结论前，请先检查项目中的审核器指令。
 
 ### 模型工具调用
 
@@ -103,7 +103,7 @@ Lean 默认仍使用精简提示和双工具接口。可在全局文件 `~/.pi/a
 - **服务异常自动暂停** — 遇到不可重试的模型服务错误或耗尽网络重试上限时，目标会自动持久暂停；排障后通过 `/goal-resume [文本]` 继续。
 - **审核报告** — 通过与拒绝通知在终端中以 Markdown 渲染。通知和完成工具的文本不再显示末尾的裁决标记；审核日志仍保留它。
 - **Print 和 JSON 模式** — 草稿命令会等待草稿轮次结束。在 `pi -p` 和 JSON 模式下，确认草稿、应用修订、创建目标或确认任务后，模型会在同一轮内继续。交互会话中的确认会结束当前轮次，启用自动续跑时由目标调度器接手。
-- **验证命令** — [上游验证命令](https://github.com/tmonk/pi-goal-x/blob/main/docs/advanced-usage.md#verify-command) 针对当前项目目录获得信任后，会在该目录中先于独立审核执行。在非 Windows 系统上，验证超时会终止 shell 的进程组，避免组内子进程继续占用输出管道。确认草稿或修订、使用直接创建命令前，请检查验证命令。无界面时上游可能自动确认草稿；设置 `PI_GOAL_AUTO_CONFIRM=0` 可禁用自动确认。批准记录 `pi-goal-x-trusted-verify.json` 位于 Pi agent 目录。门面不会同步批准记录，也不会替你启用同步；除非你有意共享这些信任决定，否则请勿将此文件加入自定义同步路径。
+- **验证命令** — [上游验证命令](https://github.com/tmonk/pi-goal-x/blob/main/docs/advanced-usage.md#verify-command) 针对当前项目目录获得信任后，会在该目录中先于独立审核执行。在非 Windows 系统上，验证超时会终止 shell 的进程组，避免组内子进程继续占用输出管道。确认草稿、修订或使用 `/goal-direct` 前，请检查项目的 `.pi/pi-goal-x-settings.json`。即使目标本身没有验证命令，这些操作也会信任项目中生效的 `verify` 命令。无界面时，自动确认可能不经弹窗就授予该信任。设置 `PI_GOAL_AUTO_CONFIRM=0` 可禁用自动确认。批准记录 `pi-goal-x-trusted-verify.json` 位于 Pi agent 目录。门面不会同步批准记录，也不会替你启用同步；除非你有意共享这些信任决定，否则请勿将此文件加入自定义同步路径。
 - **续跑与缓存诊断** — 上游可在多次空闲轮次后暂停，详见[执行限制](https://github.com/tmonk/pi-goal-x/blob/main/docs/advanced-usage.md#stopping-a-goal-that-has-gone-quiet)。仅查看状态时直接调用 `get_goal`，避免将 `goal` 路由计为一次工具调用。用量数据充足时，`/goal-status verbose` 会显示[提示词缓存诊断](https://github.com/tmonk/pi-goal-x/blob/main/docs/prompt-caching.md#seeing-the-real-hit-rate)。
 - **Claude Bridge** — 在 `claude-bridge` 上，活跃目标的模型提示词不再包含实时用量和空闲倒计时，并保留目标备注以维持连续请求的前缀稳定。压缩上下文后，备注可能包含任务证据和审核结论的摘录。备注会随 Pi 会话保存，也可能随整份会话同步。
 - **嵌入式面板** — 上游 [宿主 RPC](https://github.com/tmonk/pi-goal-x/blob/main/docs/host-rpc.md) 通过 Pi 进程内事件总线为受信任的宿主提供面板快照、设置和控制操作；它不是模型工具或远程接口。传输层本身不弹确认框，宿主发送写入操作前应先征得用户确认。

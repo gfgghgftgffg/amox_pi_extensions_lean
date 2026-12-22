@@ -1,6 +1,6 @@
 {
   "name": "@gfgghgftgffg/pi-goal-x-lean",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "type": "module",
   "description": "Lean tool metadata over the complete pi-goal-x runtime; preserves goal tools, commands, scheduling and auditing.",
   "license": "MIT",
@@ -50,7 +50,7 @@
   },
   "dependencies": {
     "jiti": "2.7.0",
-    "pi-goal-x": "0.37.1"
+    "pi-goal-x": "0.39.4"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": ">=1.7.0 <2.0.0",

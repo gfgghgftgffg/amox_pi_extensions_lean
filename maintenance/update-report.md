@@ -1,23 +1,13 @@
-# Lean prompt and delegation updates
+# Local upstream maintenance
 
-Base: 8f5ceb1e373d7950f6c4cb30cbf1b3c43acd59fe
-Release after human merge: @gfgghgftgffg/pi-task-router-lean@0.1.6
-Release after human merge: @gfgghgftgffg/pi-subagents-lean@0.1.31
-Release after human merge: @gfgghgftgffg/pi-web-access-lean@0.1.23
-Release after human merge: @gfgghgftgffg/rpiv-todo-lean@0.1.20
+Base: 37bce5e78396e995c6e6f858a51aa72234624477
+Release after verified merge: @gfgghgftgffg/pi-goal-x-lean@0.1.17
 
-<!-- amox-release-summary:@gfgghgftgffg/pi-task-router-lean@0.1.6:start -->
-- Choose routed or direct delegation from the router’s own description. Task Router no longer rewrites Subagents guidelines or prepends text to its workflow help.
-<!-- amox-release-summary:@gfgghgftgffg/pi-task-router-lean@0.1.6:end -->
+<!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.17:start -->
+- Upgrade to Goal X 0.39.4 with task templates, scheduling, decision hooks and event sinks. Keep the two-tool Lean interface.
+- Review project verify commands before confirming drafts, revisions or direct goals. Headless auto-confirmation can trust these commands without a dialog; set PI_GOAL_AUTO_CONFIRM=0 to disable automatic confirmation.
+<!-- amox-release-summary:@gfgghgftgffg/pi-goal-x-lean@0.1.17:end -->
 
-<!-- amox-release-summary:@gfgghgftgffg/pi-subagents-lean@0.1.31:start -->
-- Clarify how to delegate a single task with run and when to use the ordinary workflow operation. Keep background result and steering instructions concise.
-<!-- amox-release-summary:@gfgghgftgffg/pi-subagents-lean@0.1.31:end -->
+Source review: [agent-review.md](agent-review.md).
 
-<!-- amox-release-summary:@gfgghgftgffg/pi-web-access-lean@0.1.23:start -->
-- Clarify evidence gathering and stored results. Report a missing or invalid responseId before looking up a stored result.
-<!-- amox-release-summary:@gfgghgftgffg/pi-web-access-lean@0.1.23:end -->
-
-<!-- amox-release-summary:@gfgghgftgffg/rpiv-todo-lean@0.1.20:start -->
-- Guide the model to skip simple tasks and reserve tracking for complex work. Clarify independent batch creation and clearing completed lists.
-<!-- amox-release-summary:@gfgghgftgffg/rpiv-todo-lean@0.1.20:end -->
+The local gate runs real tests, contracts, standalone production installs and both dependency audits. Upstream advisory findings are recorded as warnings, not release blockers. Three-platform CI and fixed-host merge acceptance remain required; this report alone is not a cross-platform attestation.

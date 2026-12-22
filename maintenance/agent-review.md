@@ -2,6 +2,14 @@
 
 Reverse-chronological source-review log for upstream upgrades, lean-author deltas, and local fork adaptations across the monorepo (newest entries first).
 
+## Goal X 0.37.1 → 0.39.4 — follow upstream defaults
+
+- Reviewed the exact SHA-512-recorded npm artifacts in `sources.json`, not remote Git HEAD. Neither publication bundles a changelog. The manifests keep `extensions/goal.ts`, Pi/TypeBox peers and the Node floor. The unchanged TypeScript shell keeps the seven registrations, child filter-only path and lazy `_goalCore` handoff. `get_goal` continues to return model text in `content[].text`, compact `details.goal` and success-only `details.page` (`content`, `nextCursor`, `totalChars`), separately from terminal rendering.
+- `settings/extras.ts` and `goal-user-module.ts` add ordered modules and keep `module`, shell `hooks` and `sinks` global-only. `goal-hooks.ts` and `goal-completion.ts` add decision hooks, including module approval without a model audit. `goal-outbound.ts` posts `{v, project, events}` only when a webhook is configured; that body is not a tool result. The existing private Jiti graph and ledger unsubscribe are still relevant to asynchronous delivery and reload.
+- The new project `verify` list changes the shell trust boundary. In 0.37.1, `trustVerifyCommand` only recorded the command embedded in the goal contract. In 0.39.4, accepted draft and tweak paths also trust commands from effective project settings, with notification after saving trust. The no-UI path can auto-confirm without showing a dialog. The owner chose upstream behavior without a second approval layer. With `jiti@2.7.0`, the isolated print-mode host confirmed a draft and tweak with `PI_GOAL_AUTO_CONFIRM` unset and one harmless project verification command. The temporary agent directory contained one trust record. This checks trust persistence, not command execution.
+- Task templates, scheduling, completion hooks and project verification are engine settings, not new tool parameters. No extra Lean prompt, router or runtime hook is needed.
+- No other stable publication or lean-author delta was selected. Sync stays on the existing baseline with no approved port, restored module, path change, or default change.
+
 ## Goal X 0.37.1 and lean-author source review
 
 - Goal: compared exact npm 0.36.4 and 0.37.0 publications recorded in `sources.json`, not Git HEAD `ad0998e4aab7f6d5316900c893abb7ffbf892c9e`. No packaged changelog. The manifest adds customization docs, an editor schema and an example; entrypoint, peers and Node floor remain. `goal.ts` and `goal-shell.ts` retain lazy registration and `_goalCore` handoff. `goal-core-tools.ts` retains `get_goal`'s separate `content[].text`, compact `details.goal` and success-only `details.page`. The dashboard and new event stream are separate surfaces, not tool results. Custom dashboard layout, terminal wording and additional goal/auditor/draft instructions are settings, not router fields.

@@ -132,6 +132,7 @@ export function defaultGitHeadResolver(url, { timeoutMs = 90_000 } = {}) {
 export async function fetchUpstreamMetadata({
   manifest,
   workspaces,
+  sdkPackages = [],
   fetchImpl = globalThis.fetch,
   gitHeadResolver = defaultGitHeadResolver,
   registry = "https://registry.npmjs.org",
@@ -151,6 +152,9 @@ export async function fetchUpstreamMetadata({
   }
   for (const entry of manifest.packages.filter((entry) => entry.maintenanceMode === "selective-fork")) {
     npm[entry.upstreamPackage] = await fetchNpmLatest({ name: entry.upstreamPackage, fetchImpl, registry, requireGitHead: false });
+  }
+  for (const name of sdkPackages) {
+    npm[name] = await fetchNpmLatest({ name, fetchImpl, registry, requireGitHead: false });
   }
   const git = {};
   for (const url of requiredGitUrls(manifest)) {

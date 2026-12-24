@@ -12,11 +12,19 @@ export const goalNames = ["get_goal", "create_goal", "update_goal", "set_goal_ta
 // 0.34.2 uses a fixed, task-setting-dependent profile rather than goal phases.
 export const initialProfile = goalNames;
 
+export async function loadHost(sdk = resolveHostModulePath({ requireFrom: import.meta.url })) {
+  const { devDependencies } = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
+  const expected = devDependencies["@earendil-works/pi-coding-agent"];
+  assert.ok(expected, "root package.json must pin the Pi SDK");
+  const host = await import(pathToFileURL(sdk).href);
+  assert.equal(host.VERSION, expected, "Pi runtime must match the root SDK pin");
+  return host;
+}
+
 // These are actual SDK resources, extension loading, runtime binding and contexts.
 // No alternate Type shim or fake ExtensionAPI is involved in integration checks.
 export async function openHost(paths, { sessionManager, sessionOptions = {}, mode = "print" } = {}) {
-  const host = await import(pathToFileURL(resolveHostModulePath({ requireFrom: import.meta.url })).href);
-  assert.equal(host.VERSION, "1.7.0", `tested Pi SDK runtime pin: ${host.VERSION}`);
+  const host = await loadHost();
   const cwd = process.cwd(), agentDir = process.env.PI_CODING_AGENT_DIR;
   const settingsManager = host.SettingsManager.create(cwd, agentDir);
   const loader = new host.DefaultResourceLoader({

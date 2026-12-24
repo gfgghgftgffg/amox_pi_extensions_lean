@@ -45,15 +45,15 @@ export function githubClient(repo, token, fetchImpl = fetch) {
       const pulls = await this.request("/pulls?state=open&per_page=100");
       return pulls.find((pull) => pull.head.repo?.full_name === repo && pull.head.ref.startsWith("maintenance/local-"));
     },
-    async publish({ work, baseCommit, branch, pull }) {
+    async publish({ work, baseCommit, branch, pull, sdkOnly }) {
       if ((await this.request("/commits/main")).sha !== baseCommit) throw new Error("main advanced; retain this candidate for manual rebase, no automatic publication");
       if (!/^maintenance\/local-[A-Za-z0-9-]+(?![\s\S])/.test(branch)) throw new Error("Invalid maintenance branch");
       // No force push and no automatic retry of push or PR creation.
       git(work, ["push", "origin", `HEAD:refs/heads/${branch}`]);
       if (pull) return pull;
       return this.request("/pulls", { method: "POST", body: { base: "main", head: branch, draft: false,
-        title: "maintenance: reviewed upstream update (local Pi)",
-        body: "Local Pi adapted this candidate and the fixed Linux check gate passed. The fixed host will merge only this PR after exact-head Linux/macOS/Windows CI and all-platforms-pass succeed, provided main still matches the checked base.\n\nSource review and version-bound release summary are in maintenance/agent-review.md and maintenance/update-report.md. Release independently rechecks the merged SHA before publishing." } });
+        title: sdkOnly ? "maintenance: update Pi SDK" : "maintenance: reviewed upstream update (local Pi)",
+        body: sdkOnly ? "Pi SDK only. The full local gate passed. No extension release. Automatic merge requires exact-head three-platform CI and an unchanged base." : "Local Pi adapted this candidate and the fixed Linux check gate passed. The fixed host will merge only this PR after exact-head Linux/macOS/Windows CI and all-platforms-pass succeed, provided main still matches the checked base.\n\nSource review and version-bound release summary are in maintenance/agent-review.md and maintenance/update-report.md. Release independently rechecks the merged SHA before publishing." } });
     },
     async mergeVerified({ pull, sha, baseCommit, branch, ci, log = console.log }) {
       if (!Number.isSafeInteger(pull?.number) || pull.number < 1 || !HEX40.test(sha) || !HEX40.test(baseCommit)

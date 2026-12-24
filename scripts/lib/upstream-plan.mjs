@@ -127,6 +127,7 @@ export function applyPlanToManifest(manifest, plan) {
 }
 export function buildUpdateReport({ plan }) {
   const lines = ["# Upstream maintenance check (read-only)", "", `status: ${plan.status}`];
+  if (plan.sdk) lines.push(`- Pi SDK: ${plan.sdk.currentVersion} -> ${plan.sdk.latestVersion} [${plan.sdk.changed ? "FULL CHECK" : "no change"}]`);
   for (const pkg of plan.packagePlans) lines.push(`- ${pkg.id}: ${pkg.upstreamPackage} ${pkg.currentVersion} -> ${pkg.latestVersion} [${pkg.versionChange === "bump" ? "UPDATE" : "no change"}]`);
   for (const lean of plan.leanPlans.filter((item) => item.changed)) lines.push(`- ${lean.id}: ${lean.currentCommit} -> ${lean.remoteHead} [manual reuse review; leanCommit 基线未改动]`);
   for (const fork of plan.forkPlans ?? []) lines.push(`- ${fork.id}: ${fork.upstreamPackage} ${fork.currentVersion} -> ${fork.latestVersion} [${fork.changed ? "SELECTIVE REVIEW" : "no change"}]`);

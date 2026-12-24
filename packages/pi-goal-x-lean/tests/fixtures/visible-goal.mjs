@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import { openHost, facadePath, goalNames, textOf, assertGoalSummary, savedGoal } from "./host-session.mjs";
+import { loadHost, openHost, facadePath, goalNames, textOf, assertGoalSummary, savedGoal } from "./host-session.mjs";
 
 const [, , scenario, mode = "print"] = process.argv;
-const sdk = await import(pathToFileURL(process.env.PI_CODING_AGENT_MODULE));
+const sdk = await loadHost();
 const modelRuntime = await sdk.ModelRuntime.create({ modelsPath: null, refreshOnCreate: false, allowModelNetwork: false });
 if (scenario === "audit-hold") {
   writeFileSync(process.env.PI_GOAL_SETTINGS_FILE, JSON.stringify({ instructions: {

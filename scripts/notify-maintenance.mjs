@@ -58,6 +58,10 @@ async function baseCompletion(state, serviceResult, { api, now = Date.now, wait 
   if (state.status === "fork-skipped") return { title: "上游已审查", reason: "sync 上游变化仅涉及舍弃功能或无需移植的内容；未升版、未发布。" };
   if (state.status === "no-update") return { title: "无更新", reason: "未发现上游更新，未调用模型" };
   if (state.status === "pending-maintenance-pr") return { title: "跳过", reason: "已有待处理维护 PR，本次未调用模型" };
+  if (state.status === "merged-after-ci" && /^[a-f0-9]{40}$/.test(state.mergeSha || "") && state.sdk?.changed
+    && /^\d+\.\d+\.\d+$/.test(state.sdk.latestVersion) && Array.isArray(state.packages) && !state.packages.length) {
+    return { title: "Pi SDK 已更新", reason: `Pi ${state.sdk.latestVersion} 已通过全仓及三平台检查并合并，无插件发版。` };
+  }
   if (state.status !== "merged-after-ci" || !/^[a-f0-9]{40}$/.test(state.mergeSha || "") || !Array.isArray(state.packages) || !state.packages.length) return { title: "未发布", reason: "未确认发布完成", failed: true };
   const deadline = now() + timeoutMs;
   while (now() < deadline) {

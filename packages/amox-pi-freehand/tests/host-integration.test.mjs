@@ -3,11 +3,13 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
+import root from "../../../package.json" with { type: "json" };
 import { createJiti } from "jiti";
 import { createIsolatedEnvironment, resolveHostModulePath } from "../../../scripts/lib/isolated-pi-session.mjs";
 
 const hostPath = resolveHostModulePath({ requireFrom: import.meta.url });
 const host = await import(pathToFileURL(hostPath));
+assert.equal(host.VERSION, root.devDependencies["@earendil-works/pi-coding-agent"]);
 const ai = await import(pathToFileURL(resolve(dirname(hostPath), "../../pi-ai/dist/index.js")));
 const extension = fileURLToPath(new URL("../index.ts", import.meta.url));
 const primary = "gpt-4o";
@@ -17,7 +19,6 @@ const compacted = "short evidence";
 
 function withSession(title, fn, options = {}) {
   test(title, async () => {
-    assert.match(host.VERSION, /^1\.8\./);
     const isolated = createIsolatedEnvironment({ prefix: options.prefix ?? "amox-freehand-host-" });
     const previous = process.env.PI_CODING_AGENT_DIR;
     process.env.PI_CODING_AGENT_DIR = isolated.agentDir;
@@ -27,7 +28,7 @@ function withSession(title, fn, options = {}) {
     const requests = [];
     const notices = [];
     let pi;
-    let session;
+    let session, modelRuntime;
     let respond = () => ({ text: "Done" });
     let reviewChoice = () => undefined;
     try {
@@ -44,7 +45,7 @@ function withSession(title, fn, options = {}) {
         compaction: { enabled: options.autoCompact ?? true, keepRecentTokens: 32, reserveTokens: options.reserveTokens ?? 16_384 },
         ...(options.retry ? { retry: options.retry } : {}),
       });
-      const modelRuntime = await host.ModelRuntime.create({
+      modelRuntime = await host.ModelRuntime.create({
         modelsPath: join(isolated.agentDir, "models.json"), refreshOnCreate: false, allowModelNetwork: false,
       });
       await modelRuntime.setRuntimeApiKey("openai", "isolated-test-key");
@@ -141,6 +142,7 @@ function withSession(title, fn, options = {}) {
       });
     } finally {
       session?.dispose();
+      await modelRuntime?.dispose();
       if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
       else process.env.PI_CODING_AGENT_DIR = previous;
       if (childEnv === undefined) delete process.env.PI_SUBAGENT_CHILD;

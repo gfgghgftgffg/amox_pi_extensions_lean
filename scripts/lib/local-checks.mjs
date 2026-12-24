@@ -151,18 +151,20 @@ export function createCheckGate({ repo, scratch, manifest, plan, baseCommit, bas
     async check(summary, signal) {
       verifiedSha = undefined;
       failedPackages.clear();
-      const packageIds = selectEntries(manifest.packages.filter((entry) => entry.maintenanceMode !== "manual-fork"), maintenancePackageIds(plan)).map((entry) => entry.id);
-      if (!packageIds.length) throw new Error("No package release is staged; nothing to publish");
+      const selected = maintenancePackageIds(plan);
+      if (!selected.length && !plan.sdk?.changed) throw new Error("No package release is staged; nothing to publish");
+      const packageIds = selected.length ? selectEntries(manifest.packages.filter((entry) => entry.maintenanceMode !== "manual-fork"), selected).map((entry) => entry.id) : [];
       const releases = manifest.packages.filter((entry) => packageIds.includes(entry.id))
         .map((entry) => ({ id: entry.id, package: entry.packageName, version: entry.version, tag: packageTag(entry.packageName, entry.version) }));
       const blocks = releases.map((release) => releaseSummaryBlock({ tag: release.tag, summary }));
-      if (!existsSync(join(repo, "maintenance/agent-review.md"))) throw new Error("Write the source review first");
+      if (releases.length && !existsSync(join(repo, "maintenance/agent-review.md"))) throw new Error("Write the source review first");
       validateForkPort(repo, manifest, plan, baseline);
       validate();
       const logs = join(scratch, `checks-${++attempt}`); mkdirSync(logs, { recursive: true });
       const snapshot = join(scratch, "tool-contracts.json");
       writeFileSync(snapshot, readFileSync(join(repo, "maintenance/tool-contracts.json")));
       const captureScope = loadCheckScope(repo, baseCommit);
+      if (plan.sdk?.changed && !captureScope.full) throw new Error("Pi SDK upgrades require full verification");
       const captureArgs = captureScope.full ? ["run", "contracts"] : ["run", "contracts", "--", "--packages", captureScope.packageIds.join(",")];
       const capture = await execute({ repo, scratch, command: "npm", args: captureArgs, signal,
         writable: [[snapshot, "/workspace/maintenance/tool-contracts.json"]], logPath: join(logs, "contracts.log") });
@@ -174,8 +176,9 @@ export function createCheckGate({ repo, scratch, manifest, plan, baseCommit, bas
       for (const lean of plan.leanPlans.filter((item) => item.changed)) manifest.packages.find((entry) => entry.id === lean.id).leanCommit = lean.remoteHead;
       writeFileSync(join(repo, "maintenance/manifest.json"), jsonText(manifest));
       generated.set("maintenance/manifest.json", jsonText(manifest));
-      measureDocs(repo, manifest, packageIds);
-      const report = `# Local upstream maintenance\n\nBase: ${baseCommit}\n${releases.map((release) => `Release after verified merge: ${release.tag}`).join("\n")}\n\n${blocks.join("\n\n")}\n\nSource review: [agent-review.md](agent-review.md).\n\nThe local gate runs real tests, contracts, standalone production installs and both dependency audits. Upstream advisory findings are recorded as warnings, not release blockers. Three-platform CI and fixed-host merge acceptance remain required; this report alone is not a cross-platform attestation.\n`;
+      measureDocs(repo, manifest, plan.sdk?.changed ? undefined : packageIds);
+      const sdkNote = plan.sdk?.changed ? `Pi SDK: ${plan.sdk.currentVersion} -> ${plan.sdk.latestVersion} (full verification)\n` : "";
+      const report = `# Local upstream maintenance\n\nBase: ${baseCommit}\n${sdkNote}${releases.map((release) => `Release after verified merge: ${release.tag}`).join("\n")}\n\n${blocks.join("\n\n")}\n\n${releases.length ? "Source review: [agent-review.md](agent-review.md)." : "SDK-only update. No extension release."}\n\nThe local gate runs real tests, contracts, standalone production installs and both dependency audits. Upstream advisory findings are recorded as warnings, not release blockers. Three-platform CI and fixed-host merge acceptance remain required; this report alone is not a cross-platform attestation.\n`;
       writeFileSync(join(repo, "maintenance/update-report.md"), report); generated.set("maintenance/update-report.md", report);
       validate();
       const sha = checkpoint(repo);

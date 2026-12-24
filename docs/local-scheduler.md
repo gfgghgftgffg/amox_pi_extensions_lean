@@ -43,6 +43,20 @@ npm ci --ignore-scripts
 mkdir -p ~/.local/state/amox-pi-maintenance/tmp
 chmod 700 ~/.local/state/amox-pi-maintenance
 
+# 从已合入、干净的 main 引导固定主机。升级维护脚本也使用此流程。
+git fetch origin main && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" &&
+test -z "$(git status --porcelain)" &&
+flock -n ~/.local/state/amox-pi-maintenance/maintenance.lock node --input-type=module <<'JS'
+import { prepareHost, activateHost } from './scripts/lib/maintenance-host.mjs';
+import { mkdtempSync } from 'node:fs';
+const stateRoot = process.env.HOME + '/.local/state/amox-pi-maintenance';
+const source = process.cwd(), scratch = mkdtempSync(stateRoot + '/tmp/bootstrap-');
+const host = await prepareHost({ source, verified: source, stateRoot, scratch });
+activateHost(stateRoot, host);
+console.log(host);
+JS
+
+# 仅在上一步成功后继续；检查旧 drop-in 是否覆盖工作目录或命令。
 sudo install -m 644 scripts/systemd/amox-pi-actions.service /etc/systemd/system/
 sudo install -m 644 scripts/systemd/amox-pi-actions.timer /etc/systemd/system/
 sudo install -m 644 scripts/systemd/amox-pi-actions-retry.service scripts/systemd/amox-pi-actions-retry.timer /etc/systemd/system/
@@ -50,7 +64,8 @@ sudo install -m 644 scripts/systemd/amox-pi-actions-retry.service scripts/system
 sudo systemctl daemon-reload
 sudo systemd-analyze verify /etc/systemd/system/amox-pi-actions.{service,timer} /etc/systemd/system/amox-pi-actions-retry.{service,timer}
 
-node scripts/local-maintenance.mjs --dry-run
+systemctl show amox-pi-actions{,-retry}.service -p WorkingDirectory -p ExecStart
+(cd ~/.local/state/amox-pi-maintenance/hosts/current && node scripts/local-maintenance.mjs --dry-run)
 ```
 
 确认模型配置、目录权限、磁盘 `TMPDIR` 与 `bubblewrap` 沙箱均正常后，按需执行一次受控验证，随后启用每日定时器与延迟重试定时器：
@@ -62,10 +77,11 @@ sudo systemctl enable --now amox-pi-actions.timer amox-pi-actions-retry.timer
 
 ### 运行机制与计费注意事项
 
+- **Pi SDK** — 每日核对四个 Pi 包的 npm 稳定版 latest，版本不齐或倒退时停止。私有根目录统一锁定开发版本，插件的 peer 范围仍表示用户兼容要求。仅 SDK 更新时不调用适配模型，不发布插件；与插件同时更新时沿用正常评审。两种情况都对全部八个插件执行检查。固定主机在合并前用已验证的依赖锁和原有可信脚本隔离安装、自检，合并成功后才切换 `hosts/current`；旧目录保留以供回退。手动合并或更改维护脚本后需重新引导。
 - **干净克隆与独立分包** — 每次执行都会从远端 `main` 全新克隆候选目录，不会混入维护工作区中未提交或未合并的本地改动。每日任务仅暂存并发布实际存在更新的包，各包版本号相互独立；本地门禁、PR CI 与 Release 共用同一套变更范围判定，共享代码改动会扩大验收范围但不会强制其他包陪跑发布。存在待发布版本时，普通 `main` push CI 矩阵自动交由 Release 统一验收；常规单测也不会嵌套重跑独立生产安装或全量契约捕获。
 - **subagents 产物一致性** — `pi-subagents-lean` 固定加载上游发布的 `dist/index.js`；本地门禁、PR 三平台 CI 与 Release 合并验收均会强制校验产物存在性、源码与 `dist` 契约一致性以及真实 `dist` 回归。
 - **先合入再部署新 unit** — 分包与 `dist` 门禁本身不改动原每日 unit 的调度或权限；新增的延迟重试需要部署配套的 retry service/timer。变更维护脚本时应先合入远端 `main` 并同步主机代码，再启用新增 unit，避免新入口混用旧脚本。
-- **按需调用模型** — 没有上游更新或远端已存在未处理维护 PR 时直接跳过模型调用；检测到上游更新时，真实运行会产生模型推理费用。调试时可用 `--run --local-only` 仅在本地演练适配与门禁（不推送分支、不建 PR、不执行固定主机自动合并，也不检查远端待处理 PR）。请避免机械重复触发付费运行；“无更新跳过”返回成功并不代表模型适配链路已验证。
+- **按需调用模型** — 没有上游更新或远端已存在未处理维护 PR 时直接跳过模型调用；需要评审或适配插件时，真实运行会产生模型推理费用。调试时可用 `--run --local-only` 仅在本地演练适配与门禁（不推送分支、不建 PR、不执行固定主机自动合并，也不检查远端待处理 PR）。请避免机械重复触发付费运行；“无更新跳过”返回成功并不代表模型适配链路已验证。
 
 ## sync 选择性上游监控
 

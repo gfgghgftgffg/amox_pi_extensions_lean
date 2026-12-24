@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
+import root from "../../../package.json" with { type: "json" };
 import { createJiti } from "jiti";
 import { createIsolatedEnvironment, resolveHostModulePath } from "../../../scripts/lib/isolated-pi-session.mjs";
 
@@ -17,7 +18,7 @@ const compacted = "short evidence";
 
 function withSession(title, fn, options = {}) {
   test(title, async () => {
-    assert.match(host.VERSION, /^1\.8\./);
+    assert.equal(host.VERSION, root.devDependencies["@earendil-works/pi-coding-agent"]);
     const isolated = createIsolatedEnvironment({ prefix: options.prefix ?? "amox-freehand-host-" });
     const previous = process.env.PI_CODING_AGENT_DIR;
     process.env.PI_CODING_AGENT_DIR = isolated.agentDir;

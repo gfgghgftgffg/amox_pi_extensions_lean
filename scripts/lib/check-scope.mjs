@@ -4,6 +4,7 @@ import { join, posix } from "node:path";
 import { isDeepStrictEqual as equal } from "node:util";
 import { HEX40, readJson } from "./files.mjs";
 import { selectEntries, workspaceVersions } from "./package-selection.mjs";
+import { piPackages } from "./pi-sdk.mjs";
 import { compareExactStableVersions } from "./semver.mjs";
 
 const routerId = "pi-task-router-lean", subagentsId = "pi-subagents-lean";
@@ -103,6 +104,13 @@ export function validateReleaseChanges(repoRoot, baseRef) {
     if (change < 0) throw new Error(`Refusing npm version downgrade: ${entry.id}`);
     if (change > 0) continue;
     const current = readJson(join(repoRoot, entry.path, "package.json"));
+    // Moving SDK development pins to the private root does not change the
+    // installed extension. Keep every other metadata change release-bound.
+    const centralized = structuredClone(previous);
+    if (centralized.devDependencies) {
+      for (const name of piPackages) delete centralized.devDependencies[name];
+      if (!Object.keys(centralized.devDependencies).length) delete centralized.devDependencies;
+    }
     // Check both published source lists before metadata so removing a files
     // entry cannot hide a changed or deleted source from the comparison base.
     const sources = [...new Set([...(previous.files ?? []), ...(current.files ?? [])])]
@@ -113,6 +121,7 @@ export function validateReleaseChanges(repoRoot, baseRef) {
     for (const file of files) {
       const path = `${entry.path}/${file}`;
       const presentInBoth = previousFiles.has(path) && existsSync(join(repoRoot, path));
+      if (file === "package.json" && equal(centralized, current)) continue;
       if (presentInBoth && (file === "README.md" || file === "README.zh-CN.md")) continue;
       if (!presentInBoth || git(repoRoot, ["show", `${baseRef}:${path}`]) !== readFileSync(join(repoRoot, path), "utf8")) {
         throw new Error(`Published package changed without a version bump: ${entry.id}/${file}`);

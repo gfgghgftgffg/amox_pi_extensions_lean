@@ -1,9 +1,8 @@
 // Scripted user turns with real Pi resource loading, extension events and provider transport.
 import assert from 'node:assert/strict';
-import { pathToFileURL } from 'node:url';
+import { loadHost } from './host-session.mjs';
 const [sdk, extension, ...prompts] = process.argv.slice(2);
-const host = await import(pathToFileURL(sdk));
-assert.equal(host.VERSION, '1.7.0');
+const host = await loadHost(sdk);
 const cwd = process.cwd(), agentDir = process.env.PI_CODING_AGENT_DIR;
 const modelRuntime = await host.ModelRuntime.create({ modelsPath: `${agentDir}/models.json`, refreshOnCreate: false, allowModelNetwork: false });
 const model = modelRuntime.getModel('local', 'gpt-4o');

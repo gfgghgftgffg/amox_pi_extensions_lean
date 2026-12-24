@@ -1,7 +1,8 @@
-"""Measure Pi 1.7.0 OpenAI Chat Completions request bodies on loopback.
+"""Measure OpenAI Chat Completions request bodies from the workspace Pi SDK on loopback.
 
 Run with Python 3 and tiktoken==0.12.0. No provider credentials required.
-The baseline fixture is captured from the installed extension before candidate edits.
+The fixture is the historical pre-router lean baseline, not a fresh capture on
+this SDK. Print mode now continues directly after draft confirmation.
 """
 import argparse
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -61,7 +62,8 @@ def capture(extension, prompts, steps):
         provider = {'baseUrl': f'http://127.0.0.1:{server.server_port}/v1', 'api': 'openai-completions',
                     'apiKey': 'measurement', 'models': [{'id': 'gpt-4o'}]}
         (agent / 'models.json').write_text(compact({'providers': {'local': provider}}))
-        sdk = os.environ.get('PI_CODING_AGENT_MODULE', Path.home() / '.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent/dist/index.js')
+        default_sdk = ROOT / 'node_modules/@earendil-works/pi-coding-agent/dist/index.js'
+        sdk = Path(os.environ.get('PI_CODING_AGENT_MODULE') or default_sdk).resolve()
         cmd = ['node', str(FIXTURE.with_name('provider-session.mjs')), str(sdk), str(extension or '')]
         env = {'PATH': os.environ['PATH'], 'HOME': tmp, 'PI_CODING_AGENT_DIR': str(agent),
                'PI_GOAL_ROOT': tmp + '/goals', 'PI_GOAL_AUTO_CONFIRM': '1', 'LANG': 'C.UTF-8', 'TZ': 'UTC'}
@@ -78,9 +80,18 @@ def capture(extension, prompts, steps):
         nested = [e for e in events if e['type'] == 'tool_execution_end' and 'parentToolCallId' in e]
         assert run.returncode == 0 and requests, (run.stderr, run.stdout[-2000:])
         assert [r['toolName'] for r in results] == [s[0] for s in steps if s], (run.stderr, results)
+        # Goal summaries omit the active path and task list. Read the persisted
+        # record while the isolated goal pool still exists, without changing events.
+        saved = None
+        if prompts[0].startswith('/goal '):
+            goal_id = results[0]['result']['details']['goal']['id']
+            snapshot = Path(env['PI_GOAL_ROOT']) / '.metadata/.goals-pool-snapshot.json'
+            saved, = [g for g in json.loads(snapshot.read_text())['goals'] if g['id'] == goal_id]
         # Canonicalize ephemeral host paths, calendar date and goal record IDs only.
         def stable(body):
-            body = body.replace(str(Path(sdk).parent.parent), '/opt/pi-1.7.0')
+            body = body.replace(str(sdk.parent.parent), '/opt/pi')
+            if saved:
+                body = body.replace(saved['activePath'], '.pi/goals/active_goal_fixture.md')
             for result in results + nested:
                 goal = (result['result'].get('details') or {}).get('goal') or {}
                 if goal.get('activePath'):
@@ -91,7 +102,8 @@ def capture(extension, prompts, steps):
             body = re.sub(r'\b\d{4}-\d\d-\d\d\b', '2026-01-01', body)
             return re.sub(r'\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b',
                           '00000000-0000-4000-8000-000000000000', body)
-        return [stable(b) for b in requests], results, nested, sum(e['type'] == 'auto_retry_start' for e in events)
+        retries = sum(e['type'] == 'auto_retry_start' for e in events)
+        return [stable(b) for b in requests], results, nested, retries, saved
 
 
 def report(extension):
@@ -120,9 +132,11 @@ def report(extension):
     draft = '/goal Check CSV export'
     cases = {
         'read': (['Read goal status.'], [call('get_goal', {}), None]),
-        'draft': ([draft, 'Review the result.'], [proposal, None]),
-        'task': ([draft, 'Start and finish verification.'], [proposal, start, finish, None]),
-        'taskRetry': ([draft, 'Start and finish verification.'], [proposal,
+        # Print mode continues after confirmation in the same turn. Another
+        # user prompt would add a request after the scripted steps have ended.
+        'draft': ([draft], [proposal, None]),
+        'task': ([draft], [proposal, start, finish, None]),
+        'taskRetry': ([draft], [proposal,
                       call('update_goal_task', {'task_id': 'verify', 'status': 'in_progress'}), start, finish, None]),
     }
     if routed:
@@ -130,7 +144,7 @@ def report(extension):
                   'goal_questionnaire', 'propose_goal_draft']
         help_metrics = {}
         for topic in topics:
-            bodies, results, _, retries = capture(extension, ['Hello'], [('goal', {'op': 'help', 'input': topic}), None])
+            bodies, results, _, retries, _ = capture(extension, ['Hello'], [('goal', {'op': 'help', 'input': topic}), None])
             assert len(bodies) == 2 and not retries, (topic, len(bodies), retries)
             assert len(results) == 1 and not results[0]['isError'], (topic, results)
             text = results[0]['result']['content'][0]['text']
@@ -139,7 +153,7 @@ def report(extension):
             help_metrics[topic] = dict(resultTokens=tokens(text),
                                        nextRequestIncrement=counts[1] - counts[0],
                                        cumulativeIncrement=sum(counts) - metrics['ordinary'])
-        bodies, results, _, retries = capture(extension, ['Hello'], [('goal', {'op': 'help'}), None])
+        bodies, results, _, retries, _ = capture(extension, ['Hello'], [('goal', {'op': 'help'}), None])
         assert len(bodies) == 2 and len(results) == 1 and not retries, (len(bodies), results, retries)
         counts = list(map(tokens, bodies))
         help_metrics['index'] = dict(resultTokens=tokens(results[0]['result']['content'][0]['text']),
@@ -147,7 +161,7 @@ def report(extension):
                                     cumulativeIncrement=sum(counts) - metrics['ordinary'])
         metrics['help'] = help_metrics
     for name, (prompts, steps) in cases.items():
-        bodies, results, nested, retries = capture(extension, prompts, steps)
+        bodies, results, nested, retries, saved = capture(extension, prompts, steps)
         assert len(bodies) == len(steps), (name, len(bodies), steps)
         assert len(results) == sum(1 for step in steps if step), (name, len(results), results)
         if routed:
@@ -158,7 +172,8 @@ def report(extension):
         if name in ('draft', 'task', 'taskRetry'):
             assert results[0]['result']['details']['goal']['objective'] == 'Check CSV export'
         if name.startswith('task'):
-            assert results[-1]['result']['details']['goal']['taskList']['tasks'][0]['evidence'] == 'CSV check passed'
+            assert results[-1]['result']['details']['goal']['id'] == saved['id']
+            assert saved['taskList']['tasks'][0]['evidence'] == 'CSV check passed'
         counts = list(map(tokens, bodies))
         metrics[name] = dict(perRequest=counts, providerTurns=len(bodies), toolCalls=len(results),
                              nestedCalls=len(nested), cumulative=sum(counts),

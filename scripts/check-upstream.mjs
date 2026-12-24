@@ -2,6 +2,7 @@
 // Read-only upstream detection. Adaptation runs locally, not through artifacts.
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { piPackages, planSdk } from "./lib/pi-sdk.mjs";
 import { readJson } from "./lib/files.mjs";
 import { buildUpdatePlan, buildUpdateReport } from "./lib/upstream-plan.mjs";
 import { fetchUpstreamMetadata, loadInjectedMetadata } from "./lib/upstream-metadata.mjs";
@@ -14,11 +15,14 @@ export function loadRepoState(repoRoot) {
 }
 export async function upstreamPlan(repoRoot, metadata) {
   const state = loadRepoState(repoRoot);
-  const fetched = metadata ?? await fetchUpstreamMetadata({ ...state,
+  const fetched = metadata ?? await fetchUpstreamMetadata({ ...state, sdkPackages: piPackages,
     fetchImpl: (url, options) => fetch(url, { ...options, signal: AbortSignal.timeout(30_000) }) });
   const plan = buildUpdatePlan({ ...state, metadata: fetched });
   if (plan.status === "error") throw new Error(plan.errors.map((error) => error.message).join("\n"));
-  return { ...state, plan };
+  const root = readJson(join(repoRoot, "package.json"));
+  plan.sdk = planSdk(root, fetched.npm);
+  if (plan.sdk.changed) { plan.status = "update"; plan.updateRequired = true; }
+  return { ...state, root, plan };
 }
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

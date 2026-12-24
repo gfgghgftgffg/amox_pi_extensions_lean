@@ -159,7 +159,7 @@ const routerTools = () => new Map(names.map(name => [name, {
   promptGuidelines: [`${name} guideline`], parameters: { type: "object", properties: {} },
 }]));
 
-test("Pi 1.7 router executes nested tools, forwards errors and termination, and strips aggregated usage", async () => {
+test("Pi SDK router executes nested tools, forwards errors and termination, and strips aggregated usage", async () => {
   const originals = routerTools(), registered = [];
   registerRouter({ on() {}, registerTool(tool) { registered.push(tool); }, getActiveTools: () => [...names, "goal"] }, originals);
   const router = registered[0];
@@ -219,7 +219,7 @@ test("Pi 1.7 router executes nested tools, forwards errors and termination, and 
   assert.equal(routedRead.content[0].text, "read result");
 });
 
-test("Pi 1.7 stage guidance reflects draft, lifecycle and task availability without rewriting history", async () => {
+test("Pi SDK stage guidance reflects draft, lifecycle and task availability without rewriting history", async () => {
   let handler, active = [...names, "goal"];
   const pi = { on(name, value) { assert.equal(name, "before_agent_start"); handler = value; }, getActiveTools: () => active };
   const core = { state: { goal: null } }, branch = [];

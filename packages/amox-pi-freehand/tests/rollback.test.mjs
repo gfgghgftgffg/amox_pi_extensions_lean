@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
+import root from "../../../package.json" with { type: "json" };
 import { pathToFileURL } from "node:url";
 import { createJiti } from "jiti";
 import { createIsolatedEnvironment, resolveHostModulePath } from "../../../scripts/lib/isolated-pi-session.mjs";
@@ -59,7 +60,7 @@ function projected(session, targetId) {
 }
 
 test("restores the last accepted projection exactly across two Freehand batches and session reopen", (t) => {
-  assert.match(host.VERSION, /^1\.8\./);
+  assert.equal(host.VERSION, root.devDependencies["@earendil-works/pi-coding-agent"]);
   const env = createIsolatedEnvironment({ prefix: "freehand-rollback-" });
   t.after(() => env.cleanup());
   let session = host.SessionManager.create(env.cwd, env.sessionDir);
@@ -196,8 +197,8 @@ test("requires a complete, contiguous marker with the exact count and hash", () 
   assert.deepEqual(markerEdits(branch, branch.length - 1), [branch.at(-2)]);
 });
 
-test("commits additional drafts through Pi 1.8's real turn_end boundary", async (t) => {
-  assert.match(host.VERSION, /^1\.8\./);
+test("commits additional drafts through Pi's real turn_end boundary", async (t) => {
+  assert.equal(host.VERSION, root.devDependencies["@earendil-works/pi-coding-agent"]);
   const env = createIsolatedEnvironment({ prefix: "freehand-rollback-boundary-" });
   t.after(() => env.cleanup());
   const settingsManager = host.SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });

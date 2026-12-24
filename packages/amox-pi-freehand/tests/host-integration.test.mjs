@@ -28,7 +28,7 @@ function withSession(title, fn, options = {}) {
     const requests = [];
     const notices = [];
     let pi;
-    let session;
+    let session, modelRuntime;
     let respond = () => ({ text: "Done" });
     let reviewChoice = () => undefined;
     try {
@@ -45,7 +45,7 @@ function withSession(title, fn, options = {}) {
         compaction: { enabled: options.autoCompact ?? true, keepRecentTokens: 32, reserveTokens: options.reserveTokens ?? 16_384 },
         ...(options.retry ? { retry: options.retry } : {}),
       });
-      const modelRuntime = await host.ModelRuntime.create({
+      modelRuntime = await host.ModelRuntime.create({
         modelsPath: join(isolated.agentDir, "models.json"), refreshOnCreate: false, allowModelNetwork: false,
       });
       await modelRuntime.setRuntimeApiKey("openai", "isolated-test-key");
@@ -142,6 +142,7 @@ function withSession(title, fn, options = {}) {
       });
     } finally {
       session?.dispose();
+      await modelRuntime?.dispose();
       if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
       else process.env.PI_CODING_AGENT_DIR = previous;
       if (childEnv === undefined) delete process.env.PI_SUBAGENT_CHILD;

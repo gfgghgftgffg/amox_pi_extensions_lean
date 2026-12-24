@@ -9,6 +9,7 @@ import { createIsolatedEnvironment, resolveHostModulePath } from "../../../scrip
 
 const hostPath = resolveHostModulePath({ requireFrom: import.meta.url });
 const host = await import(pathToFileURL(hostPath));
+assert.equal(host.VERSION, root.devDependencies["@earendil-works/pi-coding-agent"]);
 const ai = await import(pathToFileURL(resolve(dirname(hostPath), "../../pi-ai/dist/index.js")));
 const jiti = createJiti(import.meta.url);
 const { providerDecision, markerEdits } = await jiti.import("../rollback.ts");
@@ -60,7 +61,6 @@ function projected(session, targetId) {
 }
 
 test("restores the last accepted projection exactly across two Freehand batches and session reopen", (t) => {
-  assert.equal(host.VERSION, root.devDependencies["@earendil-works/pi-coding-agent"]);
   const env = createIsolatedEnvironment({ prefix: "freehand-rollback-" });
   t.after(() => env.cleanup());
   let session = host.SessionManager.create(env.cwd, env.sessionDir);
@@ -198,7 +198,6 @@ test("requires a complete, contiguous marker with the exact count and hash", () 
 });
 
 test("commits additional drafts through Pi's real turn_end boundary", async (t) => {
-  assert.equal(host.VERSION, root.devDependencies["@earendil-works/pi-coding-agent"]);
   const env = createIsolatedEnvironment({ prefix: "freehand-rollback-boundary-" });
   t.after(() => env.cleanup());
   const settingsManager = host.SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });

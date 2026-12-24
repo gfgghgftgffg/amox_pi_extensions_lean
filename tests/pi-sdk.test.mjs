@@ -20,8 +20,9 @@ const npm = Object.fromEntries(piPackages.map(name => [name, { latestStable: lat
 
 test("all workspaces resolve one SDK; missing, split or regressing npm tags fail closed", () => {
   checkSdkLock(root, lock);
-  assert.equal(loadRepoState(import.meta.dirname + "/..").manifest.monorepo.piVersionTested, sdkVersion(root));
-  for (const { pkg } of loadRepoState(import.meta.dirname + "/..").workspaces) {
+  const { manifest, workspaces } = loadRepoState(join(import.meta.dirname, ".."));
+  assert.equal(manifest.monorepo.piVersionTested, sdkVersion(root));
+  for (const { pkg } of workspaces) {
     for (const name of piPackages) assert.equal(pkg.devDependencies?.[name], undefined);
   }
   assert.throws(() => planSdk(root, {}), /inconsistent/);

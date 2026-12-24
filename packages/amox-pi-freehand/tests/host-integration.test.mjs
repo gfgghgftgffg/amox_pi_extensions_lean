@@ -9,6 +9,7 @@ import { createIsolatedEnvironment, resolveHostModulePath } from "../../../scrip
 
 const hostPath = resolveHostModulePath({ requireFrom: import.meta.url });
 const host = await import(pathToFileURL(hostPath));
+assert.equal(host.VERSION, root.devDependencies["@earendil-works/pi-coding-agent"]);
 const ai = await import(pathToFileURL(resolve(dirname(hostPath), "../../pi-ai/dist/index.js")));
 const extension = fileURLToPath(new URL("../index.ts", import.meta.url));
 const primary = "gpt-4o";
@@ -18,7 +19,6 @@ const compacted = "short evidence";
 
 function withSession(title, fn, options = {}) {
   test(title, async () => {
-    assert.equal(host.VERSION, root.devDependencies["@earendil-works/pi-coding-agent"]);
     const isolated = createIsolatedEnvironment({ prefix: options.prefix ?? "amox-freehand-host-" });
     const previous = process.env.PI_CODING_AGENT_DIR;
     process.env.PI_CODING_AGENT_DIR = isolated.agentDir;

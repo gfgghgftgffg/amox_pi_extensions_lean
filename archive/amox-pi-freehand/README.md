@@ -1,5 +1,7 @@
 # Freehand for Pi
 
+> Archived and no longer maintained. The notes below are historical.
+
 [简体中文](README.zh-CN.md)
 
 Freehand gives the model doing your task control over its working context. After each tool round, the model sees context usage and elapsed time. It can continue working, shorten an earlier tool result, drop obsolete messages, or restore an original entry. Freehand is **on by default**. The model decides when an edit is worth making. Inspired by [Microsoft FreeHand](https://github.com/microsoft/FreeHand).
@@ -13,27 +15,6 @@ Use `/tree` to try another approach to the same problem. A pending edit on the f
 - **Restore the evidence.** If a summary leaves out a stack trace or screenshot, the model can restore the original entry while it is still in the retained history. Pi compaction can archive older entries beyond that restore boundary.
 - **Keep tool calls and results together.** Freehand checks proposed edits against the current branch and entry revisions. It rejects stale proposals and edits that would leave a tool result without its call.
 - **Review the wording.** With `/freehand ask` you can compare the proposed summary with the current entry, put back a missing detail, and submit your choices together.
-
-## Install
-
-Requires Pi 1.8.0 or later and Node.js 22.19.0 or later.
-
-From npm:
-
-```sh
-pi install npm:@gfgghgftgffg/amox-pi-freehand
-pi update --extensions
-```
-
-To run the current `main` source instead, install from a checkout:
-
-```sh
-git clone https://github.com/gfgghgftgffg/amox_pi_extensions_lean.git
-cd amox_pi_extensions_lean
-node scripts/install-extension.mjs amox-pi-freehand
-```
-
-Run `/reload` in an open Pi session. `/freehand status` shows the effective settings for the current model. Update a checkout installation with `git pull --ff-only` before re-running the installer.
 
 ## Using Freehand
 

@@ -1,5 +1,7 @@
 # Freehand for Pi
 
+> 已归档，停止维护。以下内容仅为历史记录。
+
 [English](README.md)
 
 Freehand 让执行任务的 Pi 模型自己管理上下文。每个工具轮结束后，模型会看到上下文用量、窗口大小和耗时。它可以继续工作，也可以精简先前的工具结果、移走过时的消息，或恢复需要核对的原文。**插件默认开启**，整理时机由模型决定。设计参考了 [Microsoft FreeHand](https://github.com/microsoft/FreeHand)。
@@ -13,27 +15,6 @@ Freehand 让执行任务的 Pi 模型自己管理上下文。每个工具轮结�
 - **找回原始证据。** 如果摘要漏掉了调用栈或截图，只要条目还在当前保留的历史范围内，模型就能恢复原文和图片。Pi 压缩后，较早的条目可能已经归档，超出可直接恢复的范围。
 - **保持工具调用与结果配对。** Freehand 按当前分支和条目版本校验提案。引用旧版本或会让工具结果失去对应调用的编辑会被拒绝。
 - **逐条审阅摘要。** 用 `/freehand ask` 可以对照当前条目和模型打算写入的内容，把漏掉的细节补回去，再一起提交。
-
-## 安装
-
-需要 Pi 1.8.0 或以上版本、Node.js 22.19.0 或以上版本。
-
-从 npm 安装：
-
-```sh
-pi install npm:@gfgghgftgffg/amox-pi-freehand
-pi update --extensions
-```
-
-如需改用当前 `main` 分支的源码，可从仓库安装：
-
-```sh
-git clone https://github.com/gfgghgftgffg/amox_pi_extensions_lean.git
-cd amox_pi_extensions_lean
-node scripts/install-extension.mjs amox-pi-freehand
-```
-
-安装后在已打开的 Pi 会话中运行 `/reload`。用 `/freehand status` 可以查看当前模型的实际设置。本地源码安装可先执行 `git pull --ff-only` 更新仓库，再重新运行安装脚本。
 
 ## 使用方式
 

@@ -21,9 +21,7 @@ const manifest = JSON.parse(readFileSync(join(repoRoot, "maintenance/manifest.js
 const entryPaths = manifest.packages.map((entry) => resolve(repoRoot, entry.path, entry.entry));
 const goalTools = ["get_goal", "create_goal", "update_goal", "set_goal_tasks", "update_goal_task",
   "goal_questionnaire", "propose_goal_draft"];
-const activeFacades = ["web_access", "todo", "subagent", ...goalTools, "goal"];
-const expectedTools = [...activeFacades, "freehand_edit", "task_router"];
-const expectedActiveTools = [...activeFacades, "task_router"];
+const expectedTools = ["web_access", "todo", "subagent", ...goalTools, "goal", "task_router"];
 const upstreamToolNames = [
   "web_search",
   "source_check",
@@ -69,7 +67,7 @@ test("one host session loads all declared extensions without extra upstream engi
     assert.deepEqual(result.runtimeErrors, []);
     assert.deepEqual([...result.loadedPaths].sort(), [...entryPaths].sort(), "only the declared monorepo entrypoints load");
     assert.deepEqual(result.tools.map((tool) => tool.name), expectedTools);
-    assert.deepEqual(result.tools.filter(tool => tool.active).map(tool => tool.name), expectedActiveTools,
+    assert.deepEqual(result.tools.filter(tool => tool.active).map(tool => tool.name), expectedTools,
       "the tool facades and Task Router are active in the combined session");
     assert.equal(result.tools.some(tool => /goal2/i.test(tool.name)), false);
     assert.ok(result.tools.every((tool) => tool.source !== "builtin"), "facades must not be built-in tools");

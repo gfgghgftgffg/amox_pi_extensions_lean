@@ -69,14 +69,6 @@ test("workspace package metadata matches maintenance/manifest.json", () => {
       assert.equal(entry.toolContract, false);
       assert.deepEqual(entry.registeredTools, ["task_router"]);
       assert.deepEqual(pkg.dependencies, { "smol-toml": "1.9.0" });
-    } else if (entry.id === "amox-pi-freehand") {
-      assert.equal(entry.maintenanceMode, "manual-fork");
-      assert.equal(entry.releaseVersioning, "independent");
-      assert.equal(entry.toolContract, false);
-      assert.equal(entry.upstreamPackage, undefined);
-      assert.deepEqual(entry.registeredTools, ["freehand_edit"]);
-      assert.deepEqual(pkg.dependencies, {});
-      assert.deepEqual(entry.sourceFiles, pkg.files.filter((path) => path.endsWith(".ts")));
     } else if (["manual-fork", "selective-fork"].includes(entry.maintenanceMode)) {
       assert.match(entry.version, /^0\.1\.\d+$/);
       assert.equal(entry.releaseVersioning, "independent");

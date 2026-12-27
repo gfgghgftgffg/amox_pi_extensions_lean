@@ -1,5 +1,6 @@
 {
   "name": "@gfgghgftgffg/amox-pi-freehand",
+  "private": true,
   "version": "0.2.1",
   "type": "module",
   "description": "Model-directed context editing and review for the Pi coding agent.",

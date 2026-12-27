@@ -35,7 +35,6 @@
 | [pi-goal-x-lean](packages/pi-goal-x-lean/README.zh-CN.md) | `get_goal` + `goal` 工具、`/goal*` | 持久目标规划、里程碑追踪、自动续跑与完成审计 | Pi `>=1.7.0 <2.0.0` |
 | [amox-pi-sync](packages/amox-pi-sync/README.zh-CN.md) | `/sync-*`、`/delete-session`（无模型工具） | 私有 SSH Git 原始数据同步、删除传播、会话树定向删除、孤儿清理、备份与诊断 | Pi `>=1.1.0`、Git + SSH |
 | [amox-high-level](packages/amox-high-level/README.zh-CN.md) | `/hl*`、`+hl`（无模型工具） | 不污染后续上下文的只读高层总结卡片，支持多触发模式、独立思考预算、历史回看与 Starline 菜单 | Pi `>=1.6.0` |
-| [amox-pi-freehand](packages/amox-pi-freehand/README.zh-CN.md) | `/freehand`（无模型工具） | 由模型自行整理上下文，支持按模型设置、审阅与可选的 Starline 菜单 | Pi `>=1.8.0`，shell 或 `read` + `edit` |
 
 ## 安装指南
 
@@ -49,7 +48,6 @@ pi install npm:@gfgghgftgffg/pi-task-router-lean
 pi install npm:@gfgghgftgffg/pi-goal-x-lean
 pi install npm:@gfgghgftgffg/amox-pi-sync
 pi install npm:@gfgghgftgffg/amox-high-level
-pi install npm:@gfgghgftgffg/amox-pi-freehand
 ```
 
 后续统一升级已安装的扩展：
@@ -76,7 +74,6 @@ node scripts/install-extension.mjs pi-task-router-lean
 node scripts/install-extension.mjs pi-goal-x-lean
 node scripts/install-extension.mjs amox-pi-sync
 node scripts/install-extension.mjs amox-high-level
-node scripts/install-extension.mjs amox-pi-freehand
 ```
 
 本地源码安装的扩展后续可通过 `git pull --ff-only` 拉取更新，再重新执行对应的安装脚本。

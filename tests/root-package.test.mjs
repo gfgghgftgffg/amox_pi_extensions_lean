@@ -1,7 +1,7 @@
 // The root is maintenance-only; every workspace is a standalone Pi package.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkedRun } from "../scripts/lib/process.mjs";
@@ -54,7 +54,9 @@ test("no lifecycle hooks anywhere in the workspace tree", () => {
 test("workspace package metadata matches maintenance/manifest.json", () => {
   assert.equal(manifest.schemaVersion, 1);
   assert.doesNotThrow(() => workspaceVersions(repoRoot));
-  assert.equal(workspacePackages.length, 8);
+  const packages = readdirSync(join(repoRoot, "packages"))
+    .filter(name => existsSync(join(repoRoot, "packages", name, "package.json")));
+  assert.deepEqual(manifest.packages.map(entry => entry.id).sort(), packages.sort());
   for (const { entry, dir, pkg } of workspacePackages) {
     assert.equal(entry.id, entry.path.split("/").pop());
     assert.equal(pkg.name, entry.packageName);
@@ -69,14 +71,6 @@ test("workspace package metadata matches maintenance/manifest.json", () => {
       assert.equal(entry.toolContract, false);
       assert.deepEqual(entry.registeredTools, ["task_router"]);
       assert.deepEqual(pkg.dependencies, { "smol-toml": "1.9.0" });
-    } else if (entry.id === "amox-pi-freehand") {
-      assert.equal(entry.maintenanceMode, "manual-fork");
-      assert.equal(entry.releaseVersioning, "independent");
-      assert.equal(entry.toolContract, false);
-      assert.equal(entry.upstreamPackage, undefined);
-      assert.deepEqual(entry.registeredTools, ["freehand_edit"]);
-      assert.deepEqual(pkg.dependencies, {});
-      assert.deepEqual(entry.sourceFiles, pkg.files.filter((path) => path.endsWith(".ts")));
     } else if (["manual-fork", "selective-fork"].includes(entry.maintenanceMode)) {
       assert.match(entry.version, /^0\.1\.\d+$/);
       assert.equal(entry.releaseVersioning, "independent");

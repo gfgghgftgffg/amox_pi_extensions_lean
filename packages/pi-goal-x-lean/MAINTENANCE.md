@@ -53,6 +53,13 @@ python3 scripts/measure-goal-provider.py  # requires tiktoken==0.12.0
 
 ## Upstream Review History
 
+### Goal X 0.39.4 → 0.40.0 — Roam and headless status
+
+- Reviewed the exact SHA-512-recorded npm snapshots in `sources.json`; neither includes a changelog. The entrypoint, Pi/TypeBox peers, and Node floor are unchanged. `goal-tool-specs.ts` extracts metadata from the TUI definitions without adding or removing the seven operations or their parameter fields. The shell still hands off `_goalCore` before replay. The candidate retains `jiti@2.7.0`: Jiti is the facade's loader, not a same-version dependency of Goal X.
+- `goal-shell.ts` registers Roam lifecycle handlers for non-delegated sessions without an opt-in setting. `goal-roam-chat.ts` watches file-backed sessions and writes best-effort run markers beside the session file and in the default goal directory when it exists. Reopening and merging external entries requires the `pi-goal-x-roam` session marker; copied messages and their copy record can become part of a session JSONL that whole-session sync carries. These handlers do not install in filter-only child sessions. This is a change in local session I/O, not a new model tool or evidence that Lean connects to a Roam service.
+- `goal-headless.ts` introduces Goal-specific exit codes and command output for print/JSON, and appends deduplicated `pi-goal-state` entries for JSON/RPC. The entry payload is a session event, not a tool result or terminal rendering. The new print/JSON process contract can affect scripts using exit codes to determine success. `goal-verify-command.ts` also resolves the trust file and project path through the new Roam machine mapping when one is present.
+- The owner chose to retain upstream Roam and headless behavior. For print/JSON runs that work on a goal, completion returns 0, blocked 3, paused 4, budget-limited 5 and active 6. Pi errors retain 1. No sync fork port.
+
 ### Goal X 0.37.1 → 0.39.4 — upstream verification defaults
 
 - Compared the exact npm publications in `sources.json`; neither bundles a changelog. Entrypoint, Pi/TypeBox peers, Node floor, lazy shell and seven native registrations are unchanged. The paged `get_goal` result still separates model text from `details.goal` and success-only `details.page`.

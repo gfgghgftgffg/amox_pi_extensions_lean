@@ -56,7 +56,7 @@
       "id": "pi-goal-x-lean",
       "path": "packages/pi-goal-x-lean",
       "packageName": "@gfgghgftgffg/pi-goal-x-lean",
-      "version": "0.1.17",
+      "version": "0.1.18",
       "entry": "index.ts",
       "maintenanceMode": "original-facade",
       "sourceFiles": [
@@ -68,10 +68,10 @@
       ],
       "upstreamPackage": "pi-goal-x",
       "upstreamEntry": "extensions/goal.ts",
-      "upstreamVersion": "0.39.4",
+      "upstreamVersion": "0.40.0",
       "upstreamRepository": "https://github.com/tmonk/pi-goal-x.git",
       "upstreamSource": "npm",
-      "upstreamRef": "npm:pi-goal-x@0.39.4",
+      "upstreamRef": "npm:pi-goal-x@0.40.0",
       "modelVisibleMetrics": true,
       "registeredTools": [
         "get_goal",

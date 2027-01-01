@@ -2,6 +2,12 @@
 
 Reverse-chronological source-review log for upstream upgrades, lean-author deltas, and local fork adaptations across the monorepo (newest entries first).
 
+## Goal X 0.39.4 → 0.40.0 — upstream behavior accepted
+
+- Compared the SHA-512-recorded npm publications in `sources.json`, not unpublished Git HEAD; neither archive has a changelog. Only Goal was staged. `extensions/goal.ts` keeps its entry contract, and the shell retains the seven tool registrations and lazy core handoff. The specs/render split does not call for a new Lean operation or argument. Upstream does not depend on Jiti; the facade's independent `2.7.0` pin is unchanged.
+- `goal-shell.ts` hooks Roam session-file handling before the normal Goal lifecycle. File-backed sessions gain a watcher and best-effort run markers even without an explicit Roam setting; importing external entries is marker-gated and may append copied chat entries. Whole-session sync can carry those JSONL entries; no sync fork code, configuration, or baseline changed. The new headless adapter changes print/JSON output and exit status, and exposes structured `pi-goal-state` session entries to JSON/RPC hosts, independently of tool text and `details`.
+- The owner chose to follow upstream Roam defaults and headless semantics. Print/JSON callers should distinguish blocked (3), paused (4), budget-limited (5) and active (6) from Pi errors (1).
+
 ## Goal X 0.37.1 → 0.39.4 — follow upstream defaults
 
 - Reviewed the exact SHA-512-recorded npm artifacts in `sources.json`, not remote Git HEAD. Neither publication bundles a changelog. The manifests keep `extensions/goal.ts`, Pi/TypeBox peers and the Node floor. The unchanged TypeScript shell keeps the seven registrations, child filter-only path and lazy `_goalCore` handoff. `get_goal` continues to return model text in `content[].text`, compact `details.goal` and success-only `details.page` (`content`, `nextCursor`, `totalChars`), separately from terminal rendering.
